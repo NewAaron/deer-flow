@@ -31,6 +31,7 @@ from app.gateway.routers import (
     channel_connections,
     channels,
     console,
+    cvci_maps,
     features,
     feedback,
     github_webhooks,
@@ -1381,6 +1382,7 @@ This gateway provides runtime endpoints for agent runs plus custom endpoints for
 
     # Artifacts API is mounted at /api/threads/{thread_id}/artifacts
     app.include_router(artifacts.router)
+    app.include_router(cvci_maps.router)
 
     # Browser API is mounted at /api/threads/{thread_id}/browser
     app.include_router(browser.router)

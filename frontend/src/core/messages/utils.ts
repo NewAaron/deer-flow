@@ -1,5 +1,6 @@
 import type { AIMessage, Message } from "@langchain/langgraph-sdk";
 
+import { readCvciMapId } from "@/core/cvci-map/tool-result";
 import {
   parseScheduleToolResult,
   SCHEDULE_TASK_TOOL_NAME,
@@ -37,6 +38,9 @@ interface AssistantPresentFilesGroup extends GenericMessageGroup<"assistant:pres
 interface AssistantClarificationGroup extends GenericMessageGroup<"assistant:clarification"> {}
 
 interface AssistantSubagentGroup extends GenericMessageGroup<"assistant:subagent"> {}
+interface AssistantCvciMapGroup extends GenericMessageGroup<"assistant:cvci-map"> {
+  mapId: string;
+}
 
 /**
  * A `schedule_task` result shown as a live card. Like a clarification it is a
@@ -54,6 +58,7 @@ export type MessageGroup =
   | AssistantPresentFilesGroup
   | AssistantClarificationGroup
   | AssistantSubagentGroup
+  | AssistantCvciMapGroup
   | AssistantScheduledTaskGroup;
 
 /**
@@ -131,17 +136,21 @@ export function getMessageGroups(
   }
 
   const groups: MessageGroup[] = [];
+  const mapIds = new Set<string>();
   const currentTurnStartIndex = isCurrentTurnLoading
     ? findCurrentTurnStartIndex(messages)
     : -1;
 
   // Returns the last group if it can still accept tool messages
   // (i.e. it's an in-flight processing group, not a terminal human/assistant group).
-  // A schedule card sits after its processing group while sibling tool results
+  // A card sits after its processing group while sibling tool results
   // of the same AI message may still arrive, so look past it.
   function lastOpenGroup() {
     let index = groups.length - 1;
-    while (groups[index]?.type === "assistant:scheduled-task") {
+    while (
+      groups[index]?.type === "assistant:scheduled-task" ||
+      groups[index]?.type === "assistant:cvci-map"
+    ) {
       index -= 1;
     }
     const last = groups[index];
@@ -178,6 +187,7 @@ export function getMessageGroups(
 
     if (message.type === "tool") {
       const scheduleResult = scheduleCardResultOf(message);
+      const mapId = readCvciMapId(message);
       if (isClarificationToolMessage(message)) {
         // Add to the preceding processing group to preserve tool-call association,
         // then also open a standalone clarification group for prominent display.
@@ -187,6 +197,19 @@ export function getMessageGroups(
           type: "assistant:clarification",
           messages: [message],
         });
+      } else if (mapId) {
+        const open = lastOpenGroup();
+        const id = `cvci-map:${mapId}`;
+        if (!mapIds.has(mapId)) {
+          mapIds.add(mapId);
+          open?.messages.push(message);
+          groups.push({
+            id,
+            type: "assistant:cvci-map",
+            messages: [message],
+            mapId,
+          });
+        }
       } else if (scheduleResult) {
         // Same association rule as clarifications: the step stays in its
         // processing group and the card is a standalone group after it.

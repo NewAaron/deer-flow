@@ -111,6 +111,7 @@ import { SkillUsageMenu } from "../skill-usage/skill-usage-menu";
 import { Tooltip } from "../tooltip";
 
 import { ConversationOutline } from "./conversation-outline";
+import { CvciTrajectoryMapCard } from "./cvci-trajectory-map-card";
 import {
   HumanInputCard,
   type HumanInputSubmitResult,
@@ -576,19 +577,20 @@ export function MessageList({
     null,
   );
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
-  const hasActiveAssistantText = useMemo(() => {
-    let lastHumanIndex = -1;
+  const latestHumanGroupIndex = useMemo(() => {
     for (let i = groupedMessages.length - 1; i >= 0; i--) {
-      if (groupedMessages[i]?.type === "human") {
-        lastHumanIndex = i;
-        break;
-      }
+      if (groupedMessages[i]?.type === "human") return i;
     }
-    if (lastHumanIndex === -1) return false;
-    return groupedMessages
-      .slice(lastHumanIndex)
-      .some((g) => g.type === "assistant");
+    return -1;
   }, [groupedMessages]);
+  const hasActiveAssistantText = useMemo(
+    () =>
+      latestHumanGroupIndex !== -1 &&
+      groupedMessages
+        .slice(latestHumanGroupIndex)
+        .some((g) => g.type === "assistant"),
+    [groupedMessages, latestHumanGroupIndex],
+  );
   const updateSubtask = useUpdateSubtask();
   const lastGroupIndex = groupedMessages.length - 1;
   const renderedSubtasks = useMemo(
@@ -1484,6 +1486,18 @@ export function MessageList({
                   );
                 }
                 return withRunDuration(group, groupIndex, null);
+              } else if (group.type === "assistant:cvci-map") {
+                return withRunDuration(
+                  group,
+                  groupIndex,
+                  <CvciTrajectoryMapCard
+                    threadId={threadId}
+                    mapId={group.mapId}
+                    waitForResult={
+                      thread.isLoading && groupIndex > latestHumanGroupIndex
+                    }
+                  />,
+                );
               } else if (group.type === "assistant:scheduled-task") {
                 return withRunDuration(
                   group,

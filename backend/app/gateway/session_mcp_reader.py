@@ -1,4 +1,4 @@
-"""Request-bound MCP reads for explicitly declared browser plugin actions.
+"""Request-bound MCP reads for browser plugin actions and CVCI maps.
 
 The public capability is generic; the current host adapter deliberately supports
 only the existing pinned CVCI HTTP/session grant chain. It never reconstructs
@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
 from deerflow_extension_api.auth import ExtensionPrincipal
@@ -27,6 +27,7 @@ from deerflow.mcp.trusted_auth import CVCI_SERVER, require_trusted_cvci_server
 
 _INPUT_LIMIT = 16 * 1024
 _RESULT_LIMIT = 256 * 1024
+_CVCI_MAP_RESULT_LIMIT = 4 * 1024 * 1024
 _CALL_TIMEOUT = 10
 
 _HTTP_ERRORS = {
@@ -70,6 +71,23 @@ def _detached_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
         raise HostCapabilityError("mcp_read_invalid_input", "Search input is invalid or too large.") from None
 
 
+def _detached_result(raw: Any, headers: Mapping[str, Any], ticket: str, limit: int) -> dict[str, Any]:
+    envelope = raw.model_dump(mode="json", by_alias=True, exclude_none=True)
+    result = {key: envelope[key] for key in ("content", "structuredContent", "isError") if key in envelope}
+    encoded = json.dumps(result, ensure_ascii=False, allow_nan=False)
+    if len(encoded.encode("utf-8")) > limit:
+        raise HostCapabilityError("mcp_read_result_too_large", "The search result is too large; narrow the search.")
+    secrets = {ticket}
+    for value in headers.values():
+        if isinstance(value, str) and len(value) >= 8:
+            secrets.add(value)
+            if value.lower().startswith("bearer "):
+                secrets.add(value[7:])
+    if any(secret in encoded for secret in secrets):
+        raise ValueError
+    return json.loads(encoded)
+
+
 def _connection(server: str) -> dict[str, Any]:
     config = get_extensions_config()
     definition = config.get_enabled_mcp_servers().get(server)
@@ -102,8 +120,9 @@ async def _read_tool(connection: dict[str, Any], tool: str, arguments: dict[str,
 
 
 class _SessionMcpReader:
-    def __init__(self, request: Request, principal: ExtensionPrincipal, declarations: tuple[McpReadTool, ...]) -> None:
+    def __init__(self, request: Request, principal: ExtensionPrincipal, declarations: tuple[McpReadTool, ...], *, result_limit: int) -> None:
         self._allowed = frozenset((item.server, item.tool) for item in declarations)
+        self._result_limit = result_limit
         self._active = True
         self._pending: set[asyncio.Task] = set()
         try:
@@ -166,20 +185,9 @@ class _SessionMcpReader:
             try:
                 raw = await _read_tool(connection, tool, arguments)
                 self._check_active()
-                envelope = raw.model_dump(mode="json", by_alias=True, exclude_none=True)
-                result = {key: envelope[key] for key in ("content", "structuredContent", "isError") if key in envelope}
-                encoded = json.dumps(result, ensure_ascii=False, allow_nan=False)
-                if len(encoded.encode("utf-8")) > _RESULT_LIMIT:
-                    raise HostCapabilityError("mcp_read_result_too_large", "The search result is too large; narrow the search.")
-                secrets = {ticket}
-                for value in original_headers.values():
-                    if isinstance(value, str) and len(value) >= 8:
-                        secrets.add(value)
-                        if value.lower().startswith("bearer "):
-                            secrets.add(value[7:])
-                if any(secret in encoded for secret in secrets):
-                    raise ValueError
-                return json.loads(encoded)
+                if self._result_limit > _RESULT_LIMIT:
+                    return await asyncio.to_thread(_detached_result, raw, original_headers, ticket, self._result_limit)
+                return _detached_result(raw, original_headers, ticket, self._result_limit)
             except HostCapabilityError:
                 raise
             except Exception:
@@ -187,12 +195,23 @@ class _SessionMcpReader:
 
 
 @contextmanager
-def session_mcp_reader_scope(request: Request, principal: ExtensionPrincipal, declarations: tuple[McpReadTool, ...]) -> Iterator[SessionMcpReader | None]:
+def _session_mcp_reader_scope(request: Request, principal: ExtensionPrincipal, declarations: tuple[McpReadTool, ...], *, result_limit: int) -> Iterator[SessionMcpReader | None]:
     reader = None
     if declarations and getattr(request.state, "auth_source", None) == AUTH_SOURCE_SESSION and not principal.is_internal:
-        reader = _SessionMcpReader(request, principal, declarations)
+        reader = _SessionMcpReader(request, principal, declarations, result_limit=result_limit)
     try:
         yield reader
     finally:
         if reader is not None:
             reader.close()
+
+
+def session_mcp_reader_scope(request: Request, principal: ExtensionPrincipal, declarations: tuple[McpReadTool, ...]) -> AbstractContextManager[SessionMcpReader | None]:
+    return _session_mcp_reader_scope(request, principal, declarations, result_limit=_RESULT_LIMIT)
+
+
+def cvci_map_mcp_reader_scope(request: Request, principal: ExtensionPrincipal) -> AbstractContextManager[SessionMcpReader | None]:
+    """Use the larger point-data budget exclusively for the host map tool."""
+    from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL
+
+    return _session_mcp_reader_scope(request, principal, (McpReadTool(CVCI_SERVER, CVCI_MAP_READ_TOOL),), result_limit=_CVCI_MAP_RESULT_LIMIT)

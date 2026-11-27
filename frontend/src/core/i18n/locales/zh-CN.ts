@@ -896,6 +896,27 @@ export const zhCN: Translations = {
     },
   },
 
+  cvciMap: {
+    title: "车辆轨迹地图",
+    loading: "正在加载轨迹地图…",
+    counts: (shown, valid, total, segments) =>
+      `已显示 ${shown} 个点 · 原始 ${total} 个，有效 ${valid} 个 · ${segments} 段轨迹`,
+    filtered: "部分点位超出地图已验证范围或未包含在本次结果中。",
+    empty: "该时段暂无可在地图上显示的轨迹点。",
+    changed: "原查询的轨迹数据已变化，请重新查询该时段以查看最新地图。",
+    denied: "当前账号无权查看该轨迹。",
+    unavailable: "此轨迹地图暂不可用。",
+    failed: "地图加载失败，请重试。",
+    retry: "重试",
+    fit: "查看完整轨迹",
+    start: "起点",
+    end: "终点",
+    select: "查看第一个点",
+    previous: "上一个点",
+    next: "下一个点",
+    coordinates: "坐标",
+    speed: "速度",
+  },
   // 定时任务
   scheduledTasks: {
     scheduleType: {

@@ -48,10 +48,10 @@ def configured(monkeypatch):
     return config
 
 
-def _transport(monkeypatch, *, read_only=True, destructive=False, result=None, failure=None):
+def _transport(monkeypatch, *, read_only=True, destructive=False, result=None, failure=None, tool=TOOL):
     session = SimpleNamespace(
         initialize=AsyncMock(),
-        list_tools=AsyncMock(return_value=ListToolsResult(tools=[Tool(name=TOOL, inputSchema={"type": "object"}, annotations=ToolAnnotations(readOnlyHint=read_only, destructiveHint=destructive))])),
+        list_tools=AsyncMock(return_value=ListToolsResult(tools=[Tool(name=tool, inputSchema={"type": "object"}, annotations=ToolAnnotations(readOnlyHint=read_only, destructiveHint=destructive))])),
         call_tool=AsyncMock(return_value=result or CallToolResult(content=[TextContent(type="text", text="ok")], structuredContent={"data": {"items": []}}, isError=False), side_effect=failure),
     )
     connections = []
@@ -203,6 +203,26 @@ async def test_arguments_and_results_are_bounded(configured, monkeypatch):
         session.call_tool.return_value = CallToolResult(content=[TextContent(type="text", text="x" * 300000)])
         with pytest.raises(HostCapabilityError, match="mcp_read_result_too_large"):
             await reader.call("cvci", TOOL, {})
+
+
+@pytest.mark.asyncio
+async def test_larger_result_budget_is_reserved_for_host_map_read(configured, monkeypatch):
+    from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL
+
+    large_result = CallToolResult(content=[], structuredContent={"data": "x" * 300_000})
+    session, _ = _transport(monkeypatch, result=large_result, tool=CVCI_MAP_READ_TOOL)
+    request = _request()
+    principal = ExtensionPrincipal(OWNER)
+    with readers.session_mcp_reader_scope(request, principal, (McpReadTool("cvci", CVCI_MAP_READ_TOOL),)) as reader:
+        with pytest.raises(HostCapabilityError, match="mcp_read_result_too_large"):
+            await reader.call("cvci", CVCI_MAP_READ_TOOL, {})
+    with readers.cvci_map_mcp_reader_scope(request, principal) as reader:
+        assert await reader.call("cvci", CVCI_MAP_READ_TOOL, {}) == large_result.model_dump(mode="json", by_alias=True, exclude_none=True)
+        with pytest.raises(HostCapabilityError, match="mcp_read_not_declared"):
+            await reader.call("cvci", TOOL, {})
+        session.call_tool.return_value = CallToolResult(content=[], structuredContent={"data": "x" * (4 * 1024 * 1024)})
+        with pytest.raises(HostCapabilityError, match="mcp_read_result_too_large"):
+            await reader.call("cvci", CVCI_MAP_READ_TOOL, {})
 
 
 def _action_request(handler, *, source="session", declarations=BINDINGS, enabled=True):

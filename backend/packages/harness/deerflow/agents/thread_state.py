@@ -2,6 +2,7 @@ import copy
 import uuid
 from collections.abc import Mapping, Sequence
 from functools import cache
+from operator import or_
 from typing import Annotated, Any, NotRequired, TypedDict, cast, get_type_hints
 
 from langchain.agents import AgentState
@@ -395,6 +396,8 @@ class ThreadState(AgentState):
     task_history: NotRequired[dict | None]
     summary_text: NotRequired[str | None]
     background_tasks: NotRequired[list[BackgroundTaskState]]
+    cvci_map_sources: Annotated[dict[str, dict[str, Any]], or_]
+    cvci_maps: Annotated[dict[str, dict[str, Any]], or_]
 
 
 def _normalize_messages(value: Any) -> list[AnyMessage]:

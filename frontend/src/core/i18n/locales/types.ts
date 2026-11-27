@@ -736,6 +736,31 @@ export interface Translations {
     };
   };
 
+  cvciMap: {
+    title: string;
+    loading: string;
+    counts: (
+      shown: string,
+      valid: string,
+      total: string,
+      segments: string,
+    ) => string;
+    filtered: string;
+    empty: string;
+    changed: string;
+    denied: string;
+    unavailable: string;
+    failed: string;
+    retry: string;
+    fit: string;
+    start: string;
+    end: string;
+    select: string;
+    previous: string;
+    next: string;
+    coordinates: string;
+    speed: string;
+  };
   // Scheduled tasks
   scheduledTasks: {
     scheduleType: { cron: string; once: string; interval: string };

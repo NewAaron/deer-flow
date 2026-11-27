@@ -960,6 +960,28 @@ export const enUS: Translations = {
   },
 
   // Scheduled tasks
+  cvciMap: {
+    title: "Vehicle trajectory map",
+    loading: "Loading trajectory map…",
+    counts: (shown, valid, total, segments) =>
+      `${shown} shown · ${valid} valid of ${total} recorded points · ${segments} ${segments === "1" ? "segment" : "segments"}`,
+    filtered: "Some points are outside the validated map area or were omitted.",
+    empty: "There are no points to show on the map for this period.",
+    changed:
+      "The original trajectory has changed. Query this time range again to view the latest map.",
+    denied: "You no longer have access to this trajectory.",
+    unavailable: "This trajectory map is unavailable.",
+    failed: "The map could not load. Try again.",
+    retry: "Retry",
+    fit: "Fit trajectory",
+    start: "Start point",
+    end: "End point",
+    select: "View first point",
+    previous: "Previous point",
+    next: "Next point",
+    coordinates: "Coordinates",
+    speed: "Speed",
+  },
   scheduledTasks: {
     scheduleType: {
       cron: "Recurring",

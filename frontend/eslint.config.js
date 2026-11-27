@@ -13,6 +13,7 @@ export default tseslint.config(
       "test-results",
       "src/components/ui/**",
       "src/components/ai-elements/**",
+      "vendor/cvci-map/**",
       "*.js",
     ],
   },

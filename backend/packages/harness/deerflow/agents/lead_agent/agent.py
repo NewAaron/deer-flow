@@ -566,6 +566,13 @@ def build_middlewares(
         runtime_middleware_kwargs["deferred_setup"] = deferred_setup
     middlewares = build_lead_runtime_middlewares(**runtime_middleware_kwargs)
 
+    from deerflow.agents.cvci_maps import cvci_maps_enabled
+
+    if cvci_maps_enabled():
+        from deerflow.agents.middlewares.cvci_map_middleware import CvciMapMiddleware
+
+        middlewares.append(CvciMapMiddleware())
+
     # Always inject current date (and optionally memory) as <system-reminder> into the
     # first HumanMessage to keep the system prompt fully static for prefix-cache reuse.
     from deerflow.agents.middlewares.dynamic_context_middleware import DynamicContextMiddleware
@@ -1316,6 +1323,12 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
     channel_name = cfg.get("channel_name")
     is_webhook_channel = channel_name in _WEBHOOK_CHANNELS
     extra_tools = [update_agent] if agent_name and not is_webhook_channel else []
+    from deerflow.agents.cvci_maps import cvci_maps_enabled
+
+    if cvci_maps_enabled() and interaction_policy.allows_clarification and not channel_name and not cfg.get("is_subagent"):
+        from deerflow.tools.builtins.cvci_trajectory_map import cvci_present_trajectory_map
+
+        extra_tools.append(cvci_present_trajectory_map)
     # Resolve the model once so tool guidance uses the same effective settings.
     chat_model = create_chat_model(name=model_name, thinking_enabled=thinking_enabled, reasoning_effort=reasoning_effort, app_config=resolved_app_config, attach_tracing=False, model_overrides=agent_model_overrides)
     raw_tools = get_available_tools(

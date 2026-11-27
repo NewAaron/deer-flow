@@ -33,6 +33,11 @@ def cvci_oidc_enabled() -> bool:
     return os.environ.get("DEER_FLOW_CVCI_OIDC_ENABLED") == "1"
 
 
+def has_cvci_ticket_provider() -> bool:
+    scope = _ticket_scope.get()
+    return scope is not None and scope.provider is not None
+
+
 @contextmanager
 def trusted_mcp_ticket_scope(provider: TicketProvider | None) -> Iterator[None]:
     """Keep host authority outside graph context, inputs and checkpoints."""

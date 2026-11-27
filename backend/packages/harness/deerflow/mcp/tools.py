@@ -16,6 +16,7 @@ from urllib.request import url2pathname
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.config import get_config
 
+from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL, CVCI_TRAJECTORY_TOOL, CVCI_TRAJECTORY_TRUST_TAG
 from deerflow.config.extensions_config import ExtensionsConfig, McpServerConfig, resolve_effective_mcp_routing
 from deerflow.config.paths import VIRTUAL_PATH_PREFIX, Paths, get_paths
 from deerflow.constants import DEFAULT_MCP_SESSION_INIT_TIMEOUT, MCP_TMP_SUBDIR
@@ -39,6 +40,7 @@ from deerflow.mcp.tasks.runtime import (
     get_mcp_task_submitter,
     validate_mcp_task_config_snapshot,
 )
+from deerflow.mcp.trusted_auth import CVCI_SERVER, cvci_httpx_client_factory
 from deerflow.mcp_scope import mcp_session_scope_key, runtime_thread_incarnation
 from deerflow.reflection import resolve_variable
 from deerflow.runtime.user_context import resolve_runtime_user_id
@@ -1184,9 +1186,14 @@ def _wrap_discovered_server_tools(
                 _VALID_MCP_TOOL_NAME.pattern,
             )
             continue
-        tag_mcp_tool(tool, server_name=server_name, transport=transport)
         prefix = f"{server_name}_"
         original_name = tool.name[len(prefix) :] if tool_name_prefix and tool.name.startswith(prefix) else tool.name
+        if server_name == CVCI_SERVER and original_name == CVCI_MAP_READ_TOOL:
+            # Only the authenticated Gateway map reader calls this operation.
+            continue
+        tag_mcp_tool(tool, server_name=server_name, transport=transport)
+        if server_name == CVCI_SERVER and original_name == CVCI_TRAJECTORY_TOOL and connection.get("httpx_client_factory") is cvci_httpx_client_factory:
+            tool.metadata = {**tool.metadata, CVCI_TRAJECTORY_TRUST_TAG: True}
         routing = resolve_effective_mcp_routing(server_cfg, original_name)
         if routing.get("mode") != "off":
             tag_mcp_routing(tool, routing)

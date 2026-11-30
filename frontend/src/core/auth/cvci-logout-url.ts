@@ -28,6 +28,7 @@ export function buildCvciLogoutUrl(
   configuredOrigin: string | undefined,
   requestUrl: string,
   hostHeader?: string | null,
+  pocHttpOrigin?: string,
 ): string | null {
   if (!configuredOrigin || /[\u0000-\u0020\u007f\\]/.test(configuredOrigin)) {
     return null;
@@ -43,14 +44,15 @@ export function buildCvciLogoutUrl(
     return null;
   }
   if (target.port === "0") return null;
-  if (
-    target.protocol === "http:" &&
-    !/^(localhost|127\.0\.0\.1):[0-9]+$/i.test(originMatch[2]!)
-  ) {
-    return null;
+  const isLoopback = LOOPBACK_HOSTS.has(target.hostname);
+  if (target.protocol === "http:") {
+    const allowed = isLoopback
+      ? /^(localhost|127\.0\.0\.1):[0-9]+$/i.test(originMatch[2]!)
+      : target.origin === pocHttpOrigin;
+    if (!allowed) return null;
   }
 
-  if (LOOPBACK_HOSTS.has(target.hostname)) {
+  if (isLoopback) {
     // Next may expose an internal localhost request URL behind the frontend proxy.
     // Only the actual, strictly allowlisted Host may override that URL; never XFH.
     const requestHost = requestLoopbackHost(requestUrl, hostHeader);

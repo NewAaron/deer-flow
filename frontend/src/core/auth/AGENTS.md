@@ -31,9 +31,11 @@ failure retains proof, 401/409 stops changed-identity retries. Superseding apply
 fences late responses. Other providers, unfenced CVCI and demos retain behavior.
 
 Public `/auth/cvci-logout-complete` only POSTs cleanup (`cleared`/`unchanged`);
-unknown/503 retries. `/auth/cvci-logout` uses server-only `CVCI_LOGIN_ORIGIN`:
-pure HTTPS or explicit-port HTTP localhost/127.0.0.1, fixed `/logout/complete`,
-no browser redirect params. Loopbacks alone align strict loopback Host (optional
-valid port); URL fallback requires absent Host. Ignore forwarded hosts; preserve
-configured scheme/port, no-store/no-referrer, safe error HTML.
+unknown/503 retries. `/auth/cvci-logout` uses server-only `CVCI_LOGIN_ORIGIN`
+and the fixed `/logout/complete` path. The target accepts HTTPS, explicit-port
+HTTP localhost/127.0.0.1, or an HTTP origin exactly matching the server-only
+`CVCI_POC_HTTP_ORIGIN`. Only loopback targets align with a strict loopback
+`Host` authority. URL fallback requires absent `Host`. Ignore forwarded hosts
+and browser redirect parameters. Preserve configured scheme/port and
+no-store/no-referrer headers. Invalid configuration returns safe error HTML.
 See `docs/cvci-workspace.md` and login/logout regressions.

@@ -44,10 +44,13 @@ That route resolves server-only runtime `CVCI_LOGIN_ORIGIN` and constructs only
 different account remains intact, confirmed invalid credentials clear only while
 the captured identity still matches, and unknown state offers retry. It finishes
 at `/login?recovery=1`. Neither completion page restarts OAuth automatically;
-request queries never supply a destination. Accept only a pure HTTPS origin or
-HTTP `localhost`/`127.0.0.1` with an explicit port. Align these two loopback hosts
-with a strict loopback `Host` authority (optional valid port) only when the
-configured origin is also loopback, preserving its scheme/port. Only an absent
+request queries never supply a destination. The route accepts a pure HTTPS
+origin, HTTP `localhost`/`127.0.0.1` with an explicit port, or a remote HTTP
+origin that exactly matches the server-only `CVCI_POC_HTTP_ORIGIN`. Set that
+variable to the canonical origin without a trailing slash for a POC HTTP
+deployment. Align these two loopback hosts with a strict loopback `Host`
+authority (optional valid port) only when the configured origin is also
+loopback, preserving its scheme/port. Only an absent
 `Host` falls back to the request URL; forwarded-host headers are ignored.
 Responses are uncached and omit referrers. Missing/invalid
 configuration shows a fixed safe retry page, never OAuth or the old assistant.

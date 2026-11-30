@@ -21,6 +21,7 @@ export function GET(request: Request): Response {
     process.env.CVCI_LOGIN_ORIGIN,
     request.url,
     request.headers.get("host"),
+    process.env.CVCI_POC_HTTP_ORIGIN,
   );
   if (target) {
     return new Response(null, {

@@ -3,9 +3,13 @@ import { afterEach, expect, test } from "@rstest/core";
 import { GET } from "@/app/auth/cvci-logout/route";
 
 const originalOrigin = process.env.CVCI_LOGIN_ORIGIN;
+const originalPocHttpOrigin = process.env.CVCI_POC_HTTP_ORIGIN;
 afterEach(() => {
   if (originalOrigin === undefined) delete process.env.CVCI_LOGIN_ORIGIN;
   else process.env.CVCI_LOGIN_ORIGIN = originalOrigin;
+  if (originalPocHttpOrigin === undefined)
+    delete process.env.CVCI_POC_HTTP_ORIGIN;
+  else process.env.CVCI_POC_HTTP_ORIGIN = originalPocHttpOrigin;
 });
 
 function checkHeaders(response: Response) {
@@ -63,6 +67,31 @@ test("reads trusted configuration at request time and ignores all client targets
   );
   checkHeaders(second);
 });
+
+test.each([
+  [undefined, null],
+  ["http://poc.example:2701", null],
+  ["https://poc.example:2700", null],
+  ["http://poc.example:2700", "http://poc.example:2700/logout/complete"],
+])(
+  "allows remote HTTP logout only for the exact POC origin %s",
+  (pocOrigin, expected) => {
+    process.env.CVCI_LOGIN_ORIGIN = "http://poc.example:2700";
+    if (pocOrigin === undefined) delete process.env.CVCI_POC_HTTP_ORIGIN;
+    else process.env.CVCI_POC_HTTP_ORIGIN = pocOrigin;
+
+    const response = GET(
+      new Request(
+        "http://poc.example:2701/auth/cvci-logout?next=http://other.example",
+        { headers: { host: "localhost:2026" } },
+      ),
+    );
+
+    expect(response.status).toBe(expected ? 302 : 503);
+    expect(response.headers.get("Location")).toBe(expected);
+    checkHeaders(response);
+  },
+);
 
 test.each([
   undefined,

@@ -64,6 +64,31 @@ async def test_vehicle_plate_prefix_uses_existing_keyword_collection_search(mode
 
 
 @pytest.mark.asyncio
+async def test_vehicle_candidate_displays_plate_in_place_of_internal_number():
+    number = "INT-VEHICLE-1"
+    reader = Reader({"structuredContent": result("VEHICLE", name=number, code=number, plateNumber="沪A76642")})
+    actual = await search_subjects({"kind": "VEHICLE", "keyword": "766"}, context(reader))
+    assert actual["items"] == [
+        {
+            "reference": {"namespace": "cvci-entities", "provider": "vehicle", "id": ENTITY, "label": "沪A76642"},
+            "kind": "VEHICLE",
+            "name": "沪A76642",
+            "code": None,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_vehicle_without_plate_keeps_its_archive_label_without_repeating_it():
+    number = "INT-VEHICLE-1"
+    reader = Reader({"structuredContent": result("VEHICLE", name=number, code=number, plateNumber=" ")})
+    actual = await search_subjects({"kind": "VEHICLE", "keyword": number}, context(reader))
+    item = actual["items"][0]
+    assert item["name"] == item["reference"]["label"] == number
+    assert item["code"] is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("permit_kind,provider", [("TRANSPORT", "permit-transport"), ("DISPOSAL", "permit-disposal")])
 async def test_permit_candidates_keep_their_actual_category(permit_kind, provider):
     reader = Reader({"structuredContent": result("PERMIT", permitKind=permit_kind)})

@@ -105,7 +105,10 @@ async def search_subjects(payload, context):
             continue
         seen.add(key)
         code = _short_text(row.get("code"), 160)
-        name = _short_text(row.get("name"), 120) or _short_text(code, 120) or "未命名档案"
+        plate = _short_text(row.get("plateNumber"), 120) if kind == "VEHICLE" else ""
+        name = plate or _short_text(row.get("name"), 120) or _short_text(code, 120) or "未命名档案"
+        if kind == "VEHICLE" and (plate or code == name):
+            code = ""
         items.append(
             {
                 "reference": {"namespace": NAMESPACE, "provider": provider, "id": entity_id, "label": name},

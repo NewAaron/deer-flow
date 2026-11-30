@@ -34,6 +34,8 @@ The panel debounces Chinese and English input for 250 ms, waits for IME composit
 
 The browser calls only the `search_subjects` action. That action declares the exact read binding `McpReadTool("cvci", "cvci_search_archives")` and calls the host-provided, action-lifetime `context.mcp_reader`. It requires an authenticated browser session; no service identity or user-ID grant lookup fallback is provided. It accepts only `kind`, `keyword`, `keywordMode`, `pageNo`, and `pageSize: 12`. Vehicle searches omit `keywordMode` so CVCI's existing keyword collection search supports partial plates; its `IDENTIFIER` mode would require an exact code. Other subjects use name or identifier mode as selected. It sends no status, category, validity, or relation filters. Approvals retain their actual `TRANSPORT` or `DISPOSAL` category from the result.
 
+Vehicle candidates display their registered license plate when available. A vehicle with no plate uses its archive name or number as the label.
+
 Confirmation uses the native host contract:
 
 ```js

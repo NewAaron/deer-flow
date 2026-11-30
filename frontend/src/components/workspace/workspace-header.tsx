@@ -27,26 +27,24 @@ export function WorkspaceHeader({ className }: { className?: string }) {
     <>
       <div
         className={cn(
-          "cvci-sidebar-header group/workspace-header flex flex-col justify-center",
+          "cvci-sidebar-header flex flex-col justify-center",
           className,
         )}
       >
         {!isSidebarOpen ? (
-          <div className="group-has-data-[collapsible=icon]/sidebar-wrapper:-translate-y flex w-full cursor-pointer items-center justify-center">
-            <div
-              className={cn(
-                "text-primary block pt-1 font-serif group-hover/workspace-header:hidden",
-                isMobile && "hidden",
-              )}
-            >
-              <WorkspaceBrand compact />
-            </div>
+          <div className="relative flex justify-center">
             <WorkspaceSidebarTrigger
               className={cn(
-                "pl-2",
-                !isMobile && "hidden group-hover/workspace-header:block",
+                "size-8",
+                !isMobile &&
+                  "peer [&>svg]:invisible hover:[&>svg]:visible focus-visible:[&>svg]:visible",
               )}
             />
+            {!isMobile && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center peer-hover:invisible peer-focus-visible:invisible">
+                <WorkspaceBrand compact />
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">

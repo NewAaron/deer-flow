@@ -13,6 +13,9 @@ from __future__ import annotations
 from typing import Any
 
 from deerflow.agents.cvci_maps import CVCI_MAP_PRIVATE_CHANNELS
+from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_CHANNEL
+
+_PRIVATE_CVCI_CHANNELS = CVCI_MAP_PRIVATE_CHANNELS | {CVCI_PERMIT_ORIGINAL_CHANNEL}
 
 
 def serialize_lc_object(obj: Any) -> Any:
@@ -61,13 +64,13 @@ def serialize_lc_object(obj: Any) -> Any:
 def serialize_channel_values(channel_values: dict[str, Any]) -> dict[str, Any]:
     """Serialize channel values, stripping internal LangGraph keys.
 
-    Internal ``__pregel_*`` keys and private map state are removed. ``__interrupt__`` is deliberately
+    Internal ``__pregel_*`` keys and private CVCI state are removed. ``__interrupt__`` is deliberately
     preserved so the LangGraph SDK can detect interrupt events from values
     chunks (see issue #3595).
     """
     result: dict[str, Any] = {}
     for key, value in channel_values.items():
-        if key.startswith("__pregel_") or key in CVCI_MAP_PRIVATE_CHANNELS:
+        if key.startswith("__pregel_") or key in _PRIVATE_CVCI_CHANNELS:
             continue
         result[key] = serialize_lc_object(value)
     return result
@@ -133,11 +136,11 @@ def serialize_messages_tuple(obj: Any) -> Any:
     return serialize_lc_object(obj)
 
 
-def _strip_private_map_state(value: Any) -> Any:
+def _strip_private_cvci_state(value: Any) -> Any:
     if isinstance(value, dict):
-        return {key: _strip_private_map_state(item) for key, item in value.items() if key not in CVCI_MAP_PRIVATE_CHANNELS}
+        return {key: _strip_private_cvci_state(item) for key, item in value.items() if key not in _PRIVATE_CVCI_CHANNELS}
     if isinstance(value, (tuple, list)):
-        return [_strip_private_map_state(item) for item in value]
+        return [_strip_private_cvci_state(item) for item in value]
     return value
 
 
@@ -156,4 +159,4 @@ def serialize(obj: Any, *, mode: str = "") -> Any:
         # must drop base64 image payloads the same way the REST endpoints do.
         return serialize_channel_values_for_api(obj) if isinstance(obj, dict) else serialize_lc_object(obj)
     result = serialize_lc_object(obj)
-    return _strip_private_map_state(result) if mode in {"updates", "tasks", "checkpoints", "debug"} else result
+    return _strip_private_cvci_state(result) if mode in {"updates", "tasks", "checkpoints", "debug"} else result

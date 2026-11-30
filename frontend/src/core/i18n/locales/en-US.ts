@@ -982,6 +982,24 @@ export const enUS: Translations = {
     coordinates: "Coordinates",
     speed: "Speed",
   },
+  cvciPermitOriginal: {
+    transport: "Original transport permit",
+    disposal: "Original disposal permit",
+    preview: "Preview original",
+    closePreview: "Close preview",
+    download: "Download original",
+    preparing: "Waiting for the query to finish…",
+    previewing: "Loading original permit…",
+    downloading: "Preparing original download…",
+    changed:
+      "This original has been replaced. Query the permit again to get the latest file.",
+    denied: "You no longer have access to this original permit.",
+    unavailable:
+      "This original is unavailable. Query the permit again to check for a file.",
+    session: "Sign in through CVCI again to access the original permit.",
+    previewFailed: "The original could not be previewed. Try again.",
+    downloadFailed: "The original could not be downloaded. Try again.",
+  },
   scheduledTasks: {
     scheduleType: {
       cron: "Recurring",

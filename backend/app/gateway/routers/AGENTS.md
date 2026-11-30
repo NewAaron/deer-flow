@@ -10,6 +10,11 @@ Auth routes obey [the shared authentication contracts](../auth/AGENTS.md),
 including local-auth gates, initiating-browser OAuth fences, confirmed global
 logout and cleanup that never revokes a later account.
 
+CVCI permit originals reopen from a server-owned receipt in its original chat.
+Require the current browser session and exact thread owner. Read the receipt's
+file ID through the pinned MCP service using a fresh ticket for every preview
+or download. Send bounded PDF, PNG and JPEG bytes with private no-store headers.
+
 `GET /api/plugins/diagnostics` uses `require_admin_user` before reading the
 canonical runtime diagnostic snapshot. Return bounded entry-point identifiers,
 known levels and fixed summaries; raw messages stay in logs. Never clear the

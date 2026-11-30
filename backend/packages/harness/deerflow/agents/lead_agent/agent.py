@@ -567,11 +567,17 @@ def build_middlewares(
     middlewares = build_lead_runtime_middlewares(**runtime_middleware_kwargs)
 
     from deerflow.agents.cvci_maps import cvci_maps_enabled
+    from deerflow.mcp.trusted_auth import cvci_oidc_enabled
 
     if cvci_maps_enabled():
         from deerflow.agents.middlewares.cvci_map_middleware import CvciMapMiddleware
 
         middlewares.append(CvciMapMiddleware())
+
+    if cvci_oidc_enabled():
+        from deerflow.agents.middlewares.cvci_permit_original_middleware import CvciPermitOriginalMiddleware
+
+        middlewares.append(CvciPermitOriginalMiddleware())
 
     # Always inject current date (and optionally memory) as <system-reminder> into the
     # first HumanMessage to keep the system prompt fully static for prefix-cache reuse.

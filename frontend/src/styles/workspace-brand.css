@@ -3,7 +3,9 @@
    Route changes remove the marker, so auth, docs and public previews keep their
    original design tokens without a client effect or a flash of mixed themes. */
 body:has([data-cvci-workspace]) {
-  font-family: Inter, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  font-family:
+    Inter, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
+    ui-sans-serif, system-ui, sans-serif;
   --background: #f2f7fe;
   --foreground: #162944;
   --card: #ffffff;
@@ -193,6 +195,29 @@ body:has([data-cvci-workspace]) .cvci-search-chats {
   border: 1px solid var(--border);
   color: var(--muted-foreground);
 }
+
+body:has([data-cvci-workspace])
+  [data-collapsible="icon"]
+  :is([data-sidebar="header"], [data-sidebar="group"]) {
+  padding-inline: 0;
+}
+body:has([data-cvci-workspace])
+  [data-collapsible="icon"]
+  [data-sidebar="footer"] {
+  margin-inline: 0.375rem;
+}
+body:has([data-cvci-workspace])
+  [data-collapsible="icon"]
+  [data-sidebar="menu-button"] {
+  justify-content: center;
+  gap: 0;
+  min-height: 0;
+  margin-inline: auto;
+}
+body:has([data-cvci-workspace]) [data-collapsible="icon"] .cvci-search-chats {
+  margin-top: 0;
+}
+
 body:has([data-cvci-workspace]) .cvci-avatar {
   display: grid;
   width: 2.15rem;

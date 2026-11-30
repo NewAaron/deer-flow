@@ -1506,6 +1506,41 @@ class TestToolCallbacks:
 
 class TestFinalToolMessageReconciliation:
     @pytest.mark.anyio
+    async def test_permit_original_reconciles_card_instead_of_raw_mcp_metadata(self, journal_setup):
+        from langchain_core.messages import ToolMessage
+        from langchain_core.tools import StructuredTool
+
+        from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_MARKER, CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG
+
+        j, store = journal_setup
+        name = f"cvci_{CVCI_PERMIT_ORIGINAL_TOOL}"
+        tool = StructuredTool.from_function(
+            lambda: ("Metadata", {"fileId": "private-file"}),
+            name=name,
+            description="CVCI permit original",
+            response_format="content_and_artifact",
+            metadata={CVCI_PERMIT_ORIGINAL_TRUST_TAG: True},
+        )
+        j.on_llm_end(
+            _make_llm_response("", tool_calls=[{"id": "permit", "name": name, "args": {}}]),
+            run_id=uuid4(),
+            parent_run_id=None,
+            tags=["lead_agent"],
+        )
+        raw = await tool.ainvoke({"id": "permit", "name": name, "args": {}, "type": "tool_call"}, config={"callbacks": [j]})
+        assert raw.artifact == {"fileId": "private-file"}
+        await j.flush()
+        assert not any(m["event_type"] == "llm.tool.result" for m in await store.list_messages("t1"))
+
+        marker = {"version": 1, "documentId": "original-card"}
+        card = ToolMessage(content="Card ready", tool_call_id="permit", name=CVCI_PERMIT_ORIGINAL_TOOL, additional_kwargs={CVCI_PERMIT_ORIGINAL_MARKER: marker})
+        j.on_chain_end({"messages": [card]}, run_id=uuid4())
+        await j.flush()
+        (result,) = (m["content"] for m in await store.list_messages("t1") if m["event_type"] == "llm.tool.result")
+        assert result["additional_kwargs"][CVCI_PERMIT_ORIGINAL_MARKER] == marker
+        assert result.get("artifact") is None
+
+    @pytest.mark.anyio
     async def test_root_chain_end_reconciles_missing_ask_clarification_tool_message(self, journal_setup):
         from langchain_core.messages import ToolMessage
 

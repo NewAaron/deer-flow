@@ -336,6 +336,55 @@ test.describe("Sidebar navigation", () => {
     }
   });
 
+  test("desktop collapsed sidebar centers square controls and can reopen", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 911 });
+    await context.addCookies([
+      { name: "sidebar_state", value: "true", url: baseURL! },
+    ]);
+    mockLangGraphAPI(page);
+    await page.goto("/workspace/chats/new");
+
+    const sidebar = page.locator("[data-sidebar='sidebar']");
+    const trigger = sidebar.locator("[data-sidebar='trigger']");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await trigger.click();
+    await expect(sidebar.locator(".cvci-new-chat")).toBeVisible();
+    await expect(sidebar.locator(".cvci-search-chats")).toBeVisible();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await expect
+      .poll(() =>
+        sidebar.evaluate((element) => {
+          const rail = element.getBoundingClientRect();
+          const railCenter = rail.left + rail.width / 2;
+          return Array.from(
+            element.querySelectorAll("[data-sidebar='menu-button']"),
+          )
+            .filter((button) => {
+              const box = button.getBoundingClientRect();
+              const icon = button.querySelector("svg")?.getBoundingClientRect();
+              return (
+                Math.abs(box.width - box.height) > 1 ||
+                Math.abs(box.left + box.width / 2 - railCenter) > 1 ||
+                !icon ||
+                Math.abs(icon.left + icon.width / 2 - railCenter) > 1
+              );
+            })
+            .map((button) => button.textContent?.trim() || "Settings");
+        }),
+      )
+      .toEqual([]);
+
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+    await trigger.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  });
+
   test("sidebar contains Chats and Agents nav links", async ({ page }) => {
     mockLangGraphAPI(page);
 

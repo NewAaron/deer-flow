@@ -2,6 +2,10 @@ import type { AIMessage, Message } from "@langchain/langgraph-sdk";
 
 import { readCvciMapId } from "@/core/cvci-map/tool-result";
 import {
+  readCvciPermitOriginal,
+  type CvciPermitOriginal,
+} from "@/core/cvci-permit-original/tool-result";
+import {
   parseScheduleToolResult,
   SCHEDULE_TASK_TOOL_NAME,
   type ScheduleToolResult,
@@ -42,6 +46,10 @@ interface AssistantCvciMapGroup extends GenericMessageGroup<"assistant:cvci-map"
   mapId: string;
 }
 
+interface AssistantCvciPermitOriginalGroup extends GenericMessageGroup<"assistant:cvci-permit-original"> {
+  original: CvciPermitOriginal;
+}
+
 /**
  * A `schedule_task` result shown as a live card. Like a clarification it is a
  * standalone copy of a tool message that also stays in its processing group;
@@ -59,6 +67,7 @@ export type MessageGroup =
   | AssistantClarificationGroup
   | AssistantSubagentGroup
   | AssistantCvciMapGroup
+  | AssistantCvciPermitOriginalGroup
   | AssistantScheduledTaskGroup;
 
 /**
@@ -136,7 +145,7 @@ export function getMessageGroups(
   }
 
   const groups: MessageGroup[] = [];
-  const mapIds = new Set<string>();
+  const renderedCardIds = new Set<string>();
   const currentTurnStartIndex = isCurrentTurnLoading
     ? findCurrentTurnStartIndex(messages)
     : -1;
@@ -149,7 +158,8 @@ export function getMessageGroups(
     let index = groups.length - 1;
     while (
       groups[index]?.type === "assistant:scheduled-task" ||
-      groups[index]?.type === "assistant:cvci-map"
+      groups[index]?.type === "assistant:cvci-map" ||
+      groups[index]?.type === "assistant:cvci-permit-original"
     ) {
       index -= 1;
     }
@@ -188,6 +198,7 @@ export function getMessageGroups(
     if (message.type === "tool") {
       const scheduleResult = scheduleCardResultOf(message);
       const mapId = readCvciMapId(message);
+      const permitOriginal = readCvciPermitOriginal(message);
       if (isClarificationToolMessage(message)) {
         // Add to the preceding processing group to preserve tool-call association,
         // then also open a standalone clarification group for prominent display.
@@ -200,14 +211,26 @@ export function getMessageGroups(
       } else if (mapId) {
         const open = lastOpenGroup();
         const id = `cvci-map:${mapId}`;
-        if (!mapIds.has(mapId)) {
-          mapIds.add(mapId);
+        if (!renderedCardIds.has(id)) {
+          renderedCardIds.add(id);
           open?.messages.push(message);
           groups.push({
             id,
             type: "assistant:cvci-map",
             messages: [message],
             mapId,
+          });
+        }
+      } else if (permitOriginal) {
+        const id = `cvci-permit-original:${permitOriginal.documentId}`;
+        if (!renderedCardIds.has(id)) {
+          renderedCardIds.add(id);
+          lastOpenGroup()?.messages.push(message);
+          groups.push({
+            id,
+            type: "assistant:cvci-permit-original",
+            messages: [message],
+            original: permitOriginal,
           });
         }
       } else if (scheduleResult) {

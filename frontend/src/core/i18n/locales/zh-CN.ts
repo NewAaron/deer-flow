@@ -917,6 +917,22 @@ export const zhCN: Translations = {
     coordinates: "坐标",
     speed: "速度",
   },
+  cvciPermitOriginal: {
+    transport: "清运核准原件",
+    disposal: "处置核准原件",
+    preview: "预览原件",
+    closePreview: "关闭预览",
+    download: "下载原件",
+    preparing: "等待查询完成…",
+    previewing: "正在加载核准原件…",
+    downloading: "正在准备下载原件…",
+    changed: "核准原件已更换，请重新查询以获取最新文件。",
+    denied: "当前账号无权查看该核准原件。",
+    unavailable: "该原件已不可用，请重新查询核准档案。",
+    session: "请通过 CVCI 重新登录后查看核准原件。",
+    previewFailed: "原件预览失败，请重试。",
+    downloadFailed: "原件下载失败，请重试。",
+  },
   // 定时任务
   scheduledTasks: {
     scheduleType: {
@@ -1436,8 +1452,7 @@ export const zhCN: Translations = {
     saveCommandMessage:
       "请现在根据我们目前已经讨论的全部内容保存这个自定义智能体。这就是我明确的保存确认。如果仍有少量细节缺失，请根据上下文做出合理假设，生成一份简洁的英文初始 SOUL.md，并直接调用 setup_agent，不要再向我索要额外确认。",
     agentSaveFailed: "MSAI 未能保存这个智能体。请查看工具错误后重试。",
-    agentCreatedPendingRefresh:
-      "MSAI 未能确认智能体已保存，请重新尝试保存。",
+    agentCreatedPendingRefresh: "MSAI 未能确认智能体已保存，请重新尝试保存。",
     more: "更多操作",
     agentCreated: "智能体已创建！",
     startChatting: "开始对话",

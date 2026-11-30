@@ -761,6 +761,22 @@ export interface Translations {
     coordinates: string;
     speed: string;
   };
+  cvciPermitOriginal: {
+    transport: string;
+    disposal: string;
+    preview: string;
+    closePreview: string;
+    download: string;
+    preparing: string;
+    previewing: string;
+    downloading: string;
+    changed: string;
+    denied: string;
+    unavailable: string;
+    session: string;
+    previewFailed: string;
+    downloadFailed: string;
+  };
   // Scheduled tasks
   scheduledTasks: {
     scheduleType: { cron: string; once: string; interval: string };

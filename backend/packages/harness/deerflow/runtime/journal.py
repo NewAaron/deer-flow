@@ -34,6 +34,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, ToolMessage, messages_from_dict
 from langgraph.types import Command
 
+from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG
 from deerflow.agents.human_input import read_human_input_response
 from deerflow.agents.middlewares.skill_usage import MAX_SKILL_SNAPSHOT_CHARS, SKILL_USAGES_KEY
 from deerflow.runtime.events.catalog import (
@@ -421,6 +422,7 @@ class RunJournal(BaseCallbackHandler):
         self._seen_llm_starts: set[str] = set()  # langchain run_ids that fired on_chat_model_start
         self._current_run_tool_call_names: dict[str, str] = {}
         self._active_tool_names: dict[str, str] = {}
+        self._deferred_permit_results: set[str] = set()
         self._persisted_ai_message_identities: set[str] = set()
         self._persisted_tool_message_identities: set[str] = set()
 
@@ -775,13 +777,22 @@ class RunJournal(BaseCallbackHandler):
         tool_name = serialized.get("name") if isinstance(serialized, Mapping) else None
         if isinstance(tool_name, str) and tool_name:
             self._active_tool_names[tool_run_id] = tool_name
+            if tool_name in {CVCI_PERMIT_ORIGINAL_TOOL, f"cvci_{CVCI_PERMIT_ORIGINAL_TOOL}"} and (metadata or {}).get(CVCI_PERMIT_ORIGINAL_TRUST_TAG) is True:
+                self._deferred_permit_results.add(tool_run_id)
         logger.debug("Tool start for node %s, tool_run_id=%s, tags=%s", run_id, tool_run_id, tags)
 
     def on_tool_end(self, output, *, run_id, parent_run_id=None, **kwargs):
         """Handle tool end event, append message and clear node data"""
-        active_tool_name = self._active_tool_names.pop(str(run_id), None)
+        tool_run_id = str(run_id)
+        active_tool_name = self._active_tool_names.pop(tool_run_id, None)
+        deferred = tool_run_id in self._deferred_permit_results
+        self._deferred_permit_results.discard(tool_run_id)
         try:
             if isinstance(output, ToolMessage):
+                # The permit middleware adds the card and removes the upstream
+                # file reference after this callback. Reconcile its final message.
+                if deferred:
+                    return
                 msg = cast(ToolMessage, output)
                 self._persist_tool_result_message(msg)
             elif isinstance(output, Command):
@@ -813,6 +824,10 @@ class RunJournal(BaseCallbackHandler):
                 logger.warning(f"on_tool_end {run_id}: output is not ToolMessage: {type(output)}")
         finally:
             logger.debug("Tool end for node %s", run_id)
+
+    def on_tool_error(self, error, *, run_id, **kwargs):
+        self._active_tool_names.pop(str(run_id), None)
+        self._deferred_permit_results.discard(str(run_id))
 
     # -- Internal methods --
 

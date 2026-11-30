@@ -111,6 +111,7 @@ import { SkillUsageMenu } from "../skill-usage/skill-usage-menu";
 import { Tooltip } from "../tooltip";
 
 import { ConversationOutline } from "./conversation-outline";
+import { CvciPermitOriginalCard } from "./cvci-permit-original-card";
 import { CvciTrajectoryMapCard } from "./cvci-trajectory-map-card";
 import {
   HumanInputCard,
@@ -1493,6 +1494,19 @@ export function MessageList({
                   <CvciTrajectoryMapCard
                     threadId={threadId}
                     mapId={group.mapId}
+                    waitForResult={
+                      thread.isLoading && groupIndex > latestHumanGroupIndex
+                    }
+                  />,
+                );
+              } else if (group.type === "assistant:cvci-permit-original") {
+                return withRunDuration(
+                  group,
+                  groupIndex,
+                  <CvciPermitOriginalCard
+                    key={`${threadId}:${group.original.documentId}`}
+                    threadId={threadId}
+                    original={group.original}
                     waitForResult={
                       thread.isLoading && groupIndex > latestHumanGroupIndex
                     }

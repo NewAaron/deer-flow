@@ -50,12 +50,16 @@ def cvci_present_trajectory_map(runtime: Runtime, mode: Literal["returned", "com
             return "这次查询只返回了统计信息。请先获取点位，或在用户要求完整轨迹时使用 complete。"
         reference["pointLimit"] = source["returnedPointCount"]
     map_id = str(uuid4())
-    return Command(update={
-        CVCI_MAPS_CHANNEL: {map_id: reference},
-        "messages": [ToolMessage(
-            name="cvci_present_trajectory_map",
-            content="已添加高德轨迹地图卡片。地图会按当前权限读取并显示点位。",
-            tool_call_id=runtime.tool_call_id,
-            additional_kwargs={CVCI_MAP_MARKER: {"version": 1, "mapId": map_id}},
-        )],
-    })
+    return Command(
+        update={
+            CVCI_MAPS_CHANNEL: {map_id: reference},
+            "messages": [
+                ToolMessage(
+                    name="cvci_present_trajectory_map",
+                    content="已添加高德轨迹地图卡片。地图会按当前权限读取并显示点位。",
+                    tool_call_id=runtime.tool_call_id,
+                    additional_kwargs={CVCI_MAP_MARKER: {"version": 1, "mapId": map_id}},
+                )
+            ],
+        }
+    )

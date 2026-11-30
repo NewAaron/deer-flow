@@ -4,6 +4,12 @@ This local CVCI deployment uses **MSAI** as its interface brand and reuses the
 existing blue brand emblem. Product navigation omits upstream promotional links;
 technical documentation bodies, open-source notices, saved data and protocol
 identifiers retain their original names. See [frontend guidance](frontend/README.md).
+The workspace sidebar collapses to a centered icon rail. Select the blue emblem
+on desktop to reopen navigation.
+
+The CVCI assistant can show the current transport or disposal permit original in
+its chat. Open the original card to preview a PDF or image, or download the file.
+Each file request uses the current CVCI session and archive permissions.
 
 English | [中文](./README_zh.md) | [日本語](./README_ja.md) | [Français](./README_fr.md) | [Русский](./README_ru.md) | [Português](./README_pt.md) | [한국어](./README_ko.md)
 

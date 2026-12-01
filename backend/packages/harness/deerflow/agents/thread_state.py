@@ -398,6 +398,7 @@ class ThreadState(AgentState):
     background_tasks: NotRequired[list[BackgroundTaskState]]
     cvci_map_sources: Annotated[dict[str, dict[str, Any]], or_]
     cvci_maps: Annotated[dict[str, dict[str, Any]], or_]
+    cvci_passage_image_receipts: Annotated[dict[str, dict[str, Any]], or_]
     cvci_permit_originals: Annotated[dict[str, dict[str, Any]], or_]
 
 

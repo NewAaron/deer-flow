@@ -933,6 +933,24 @@ export const zhCN: Translations = {
     previewFailed: "原件预览失败，请重试。",
     downloadFailed: "原件下载失败，请重试。",
   },
+  cvciPassageImages: {
+    title: "过车抓拍图片",
+    timezone: "北京时间",
+    types: "图片类型",
+    OVERVIEW: "抓拍图",
+    CLOSE_UP: "近景图",
+    PLATE: "车牌照",
+    enlarge: "查看大图",
+    loadLink: "加载链接图片",
+    preparing: "正在确认图片权限…",
+    loading: "正在加载图片…",
+    missing: "此记录暂无这类图片，或图片已移除。",
+    denied: "当前账号无权查看此图片。",
+    session: "请通过 CVCI 重新登录后查看。",
+    failed: "图片加载失败。",
+    linkFailed: "链接图片加载失败，链接可能已失效。",
+    retry: "重试",
+  },
   // 定时任务
   scheduledTasks: {
     scheduleType: {

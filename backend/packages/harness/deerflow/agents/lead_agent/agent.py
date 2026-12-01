@@ -575,8 +575,10 @@ def build_middlewares(
         middlewares.append(CvciMapMiddleware())
 
     if cvci_oidc_enabled():
+        from deerflow.agents.middlewares.cvci_passage_images_middleware import CvciPassageImagesMiddleware
         from deerflow.agents.middlewares.cvci_permit_original_middleware import CvciPermitOriginalMiddleware
 
+        middlewares.append(CvciPassageImagesMiddleware())
         middlewares.append(CvciPermitOriginalMiddleware())
 
     # Always inject current date (and optionally memory) as <system-reminder> into the

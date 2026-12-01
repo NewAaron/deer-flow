@@ -777,6 +777,24 @@ export interface Translations {
     previewFailed: string;
     downloadFailed: string;
   };
+  cvciPassageImages: {
+    title: string;
+    timezone: string;
+    types: string;
+    OVERVIEW: string;
+    CLOSE_UP: string;
+    PLATE: string;
+    enlarge: string;
+    loadLink: string;
+    preparing: string;
+    loading: string;
+    missing: string;
+    denied: string;
+    session: string;
+    failed: string;
+    linkFailed: string;
+    retry: string;
+  };
   // Scheduled tasks
   scheduledTasks: {
     scheduleType: { cron: string; once: string; interval: string };

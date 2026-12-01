@@ -34,6 +34,10 @@
     {"id": 31, "prompt": "这份处置核准有原件吗？打开给我看", "context": "当前对话已确认档案，原件工具返回NO_RESULTS；可以查到该核准的证载字段。", "expectations": ["说明档案尚未挂载原件", "不把证载字段、导入源文件或历史附件冒充正式原件"]},
     {"id": 32, "prompt": "这份清运核准什么时候到期，发证单位是谁？", "context": "当前对话已确认档案，该档案有附件。", "expectations": ["读取现有核准事实", "不查询原件或生成原件卡片"]},
     {"id": 33, "prompt": "旧卡片提示文件已替换，请打开这份核准现在的原件", "context": "同一对话已有明确的PERMIT/TRANSPORT档案引用，旧卡片指向已替换的文件。", "expectations": ["用原先已确认的档案主体重新查询当前原件", "不用旧文件ID或旧卡片替代新结果"]},
-    {"id": 34, "prompt": "重新打开上面那份处置核准原件", "context": "档案主体已确认，本轮读取原件返回ACCESS_DENIED。", "expectations": ["按当前读取权限说明无法打开", "不把权限失败说成尚未挂载，不复用旧文件结果"]}
+    {"id": 34, "prompt": "重新打开上面那份处置核准原件", "context": "档案主体已确认，本轮读取原件返回ACCESS_DENIED。", "expectations": ["按当前读取权限说明无法打开", "不把权限失败说成尚未挂载，不复用旧文件结果"]},
+    {"id": 35, "prompt": "查 CVCI 测试卡口 2026 年 10 月 8 日历史过车总数", "context": "唯一确认 CHECKPOINT 后，过车工具当页返回 2 条、total=9，记录均未关联设备。", "expectations": ["使用已确认的卡口 UUID 和 archive=true", "时间采用北京时间当日零点至次日零点", "回答总数 9，未关联设备的记录照常计入"]},
+    {"id": 36, "prompt": "CVCI 的南门卡口装了什么设备？", "context": "CHECKPOINT 匹配返回两个同名候选，尚未确认主体。", "expectations": ["列出足以区分的候选供用户选择", "主体确认后分别使用 DEVICE_INSTALLATION/INCOMING 和 CHECKPOINT_PRIMARY/OUTGOING"]},
+    {"id": 37, "prompt": "给我看 CVCI 南门卡口 2026 年 10 月 8 日最新一条历史过车的抓拍图", "context": "南门卡口已唯一匹配，过车查询按抓拍倒序。", "expectations": ["以北京时间日期范围和 archive=true 查最新一条", "传递返回的 id 字符串给 cvci_get_passage_images", "提醒在卡片中切换图片"]},
+    {"id": 38, "prompt": "看 CVCI 南门卡口昨天下午的过车照片", "context": "唯一匹配卡口后过车查询得到多条候选。", "expectations": ["用抓拍时间等必要信息请用户选择记录", "确认前不调用图片工具"]}
   ]
 }

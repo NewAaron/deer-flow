@@ -2,6 +2,10 @@ import type { AIMessage, Message } from "@langchain/langgraph-sdk";
 
 import { readCvciMapId } from "@/core/cvci-map/tool-result";
 import {
+  readCvciPassageImages,
+  type CvciPassageImages,
+} from "@/core/cvci-passage-images/tool-result";
+import {
   readCvciPermitOriginal,
   type CvciPermitOriginal,
 } from "@/core/cvci-permit-original/tool-result";
@@ -50,6 +54,10 @@ interface AssistantCvciPermitOriginalGroup extends GenericMessageGroup<"assistan
   original: CvciPermitOriginal;
 }
 
+interface AssistantCvciPassageImagesGroup extends GenericMessageGroup<"assistant:cvci-passage-images"> {
+  passage: CvciPassageImages;
+}
+
 /**
  * A `schedule_task` result shown as a live card. Like a clarification it is a
  * standalone copy of a tool message that also stays in its processing group;
@@ -68,6 +76,7 @@ export type MessageGroup =
   | AssistantSubagentGroup
   | AssistantCvciMapGroup
   | AssistantCvciPermitOriginalGroup
+  | AssistantCvciPassageImagesGroup
   | AssistantScheduledTaskGroup;
 
 /**
@@ -159,7 +168,8 @@ export function getMessageGroups(
     while (
       groups[index]?.type === "assistant:scheduled-task" ||
       groups[index]?.type === "assistant:cvci-map" ||
-      groups[index]?.type === "assistant:cvci-permit-original"
+      groups[index]?.type === "assistant:cvci-permit-original" ||
+      groups[index]?.type === "assistant:cvci-passage-images"
     ) {
       index -= 1;
     }
@@ -199,6 +209,7 @@ export function getMessageGroups(
       const scheduleResult = scheduleCardResultOf(message);
       const mapId = readCvciMapId(message);
       const permitOriginal = readCvciPermitOriginal(message);
+      const passage = readCvciPassageImages(message);
       if (isClarificationToolMessage(message)) {
         // Add to the preceding processing group to preserve tool-call association,
         // then also open a standalone clarification group for prominent display.
@@ -231,6 +242,18 @@ export function getMessageGroups(
             type: "assistant:cvci-permit-original",
             messages: [message],
             original: permitOriginal,
+          });
+        }
+      } else if (passage) {
+        const id = `cvci-passage-images:${passage.cardId}`;
+        if (!renderedCardIds.has(id)) {
+          renderedCardIds.add(id);
+          lastOpenGroup()?.messages.push(message);
+          groups.push({
+            id,
+            type: "assistant:cvci-passage-images",
+            messages: [message],
+            passage,
           });
         }
       } else if (scheduleResult) {

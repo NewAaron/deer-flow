@@ -17,6 +17,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.config import get_config
 
 from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL, CVCI_TRAJECTORY_TOOL, CVCI_TRAJECTORY_TRUST_TAG
+from deerflow.agents.cvci_passage_images import CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG
 from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG
 from deerflow.config.extensions_config import ExtensionsConfig, McpServerConfig, resolve_effective_mcp_routing
 from deerflow.config.paths import VIRTUAL_PATH_PREFIX, Paths, get_paths
@@ -1196,10 +1197,13 @@ def _wrap_discovered_server_tools(
         # Adapters copy remote annotations into metadata. These flags are host-owned.
         metadata = {**(tool.metadata or {})}
         metadata.pop(CVCI_TRAJECTORY_TRUST_TAG, None)
+        metadata.pop(CVCI_PASSAGE_IMAGES_TRUST_TAG, None)
         metadata.pop(CVCI_PERMIT_ORIGINAL_TRUST_TAG, None)
         if ownership_domain == "deployment" and server_name == CVCI_SERVER and connection.get("httpx_client_factory") is cvci_httpx_client_factory:
             if original_name == CVCI_TRAJECTORY_TOOL:
                 metadata[CVCI_TRAJECTORY_TRUST_TAG] = True
+            elif original_name == CVCI_PASSAGE_IMAGES_TOOL:
+                metadata[CVCI_PASSAGE_IMAGES_TRUST_TAG] = True
             elif original_name == CVCI_PERMIT_ORIGINAL_TOOL:
                 metadata[CVCI_PERMIT_ORIGINAL_TRUST_TAG] = True
         tool.metadata = metadata

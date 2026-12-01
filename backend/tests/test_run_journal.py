@@ -1506,38 +1506,47 @@ class TestToolCallbacks:
 
 class TestFinalToolMessageReconciliation:
     @pytest.mark.anyio
-    async def test_permit_original_reconciles_card_instead_of_raw_mcp_metadata(self, journal_setup):
+    @pytest.mark.parametrize("kind", ["permit_original", "passage_image"])
+    async def test_cvci_card_reconciles_final_marker_instead_of_raw_mcp_metadata(self, journal_setup, kind):
         from langchain_core.messages import ToolMessage
         from langchain_core.tools import StructuredTool
 
+        from deerflow.agents.cvci_passage_images import CVCI_PASSAGE_IMAGES_MARKER, CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG
         from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_MARKER, CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG
 
         j, store = journal_setup
-        name = f"cvci_{CVCI_PERMIT_ORIGINAL_TOOL}"
+        if kind == "permit_original":
+            tool_name, marker_key, trust_tag = CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_MARKER, CVCI_PERMIT_ORIGINAL_TRUST_TAG
+            marker = {"version": 1, "documentId": "original-card"}
+            private_artifact = {"fileId": "private-file"}
+        else:
+            tool_name, marker_key, trust_tag = CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_MARKER, CVCI_PASSAGE_IMAGES_TRUST_TAG
+            marker = {"version": 1, "cardId": "passage-card"}
+            private_artifact = {"url": "https://camera.example/private"}
+        name = f"cvci_{tool_name}"
         tool = StructuredTool.from_function(
-            lambda: ("Metadata", {"fileId": "private-file"}),
+            lambda: ("Metadata", private_artifact),
             name=name,
-            description="CVCI permit original",
+            description="CVCI card",
             response_format="content_and_artifact",
-            metadata={CVCI_PERMIT_ORIGINAL_TRUST_TAG: True},
+            metadata={trust_tag: True},
         )
         j.on_llm_end(
-            _make_llm_response("", tool_calls=[{"id": "permit", "name": name, "args": {}}]),
+            _make_llm_response("", tool_calls=[{"id": "card", "name": name, "args": {}}]),
             run_id=uuid4(),
             parent_run_id=None,
             tags=["lead_agent"],
         )
-        raw = await tool.ainvoke({"id": "permit", "name": name, "args": {}, "type": "tool_call"}, config={"callbacks": [j]})
-        assert raw.artifact == {"fileId": "private-file"}
+        raw = await tool.ainvoke({"id": "card", "name": name, "args": {}, "type": "tool_call"}, config={"callbacks": [j]})
+        assert raw.artifact == private_artifact
         await j.flush()
         assert not any(m["event_type"] == "llm.tool.result" for m in await store.list_messages("t1"))
 
-        marker = {"version": 1, "documentId": "original-card"}
-        card = ToolMessage(content="Card ready", tool_call_id="permit", name=CVCI_PERMIT_ORIGINAL_TOOL, additional_kwargs={CVCI_PERMIT_ORIGINAL_MARKER: marker})
+        card = ToolMessage(content="Card ready", tool_call_id="card", name=tool_name, additional_kwargs={marker_key: marker})
         j.on_chain_end({"messages": [card]}, run_id=uuid4())
         await j.flush()
         (result,) = (m["content"] for m in await store.list_messages("t1") if m["event_type"] == "llm.tool.result")
-        assert result["additional_kwargs"][CVCI_PERMIT_ORIGINAL_MARKER] == marker
+        assert result["additional_kwargs"][marker_key] == marker
         assert result.get("artifact") is None
 
     @pytest.mark.anyio

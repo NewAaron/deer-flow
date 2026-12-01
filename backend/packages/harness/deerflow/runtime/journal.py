@@ -34,6 +34,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, ToolMessage, messages_from_dict
 from langgraph.types import Command
 
+from deerflow.agents.cvci_passage_images import CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG
 from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG
 from deerflow.agents.human_input import read_human_input_response
 from deerflow.agents.middlewares.skill_usage import MAX_SKILL_SNAPSHOT_CHARS, SKILL_USAGES_KEY
@@ -63,6 +64,14 @@ _LEGACY_SUMMARY_MESSAGE_NAME = "summary"
 _WRITE_SETTLE_TIMEOUT_SECONDS = 5.0
 _PERSISTED_HIDDEN_HUMAN_INPUT_RESPONSE_SOURCES = frozenset({"ask_clarification", "sandbox_network"})
 _MAX_RUN_SKILL_SNAPSHOTS = 64
+_CVCI_CARD_TRUST_TAGS = {
+    tool: tag
+    for name, tag in (
+        (CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG),
+        (CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG),
+    )
+    for tool in (name, f"cvci_{name}")
+}
 
 
 def _content_chars(content: Any) -> int:
@@ -422,7 +431,7 @@ class RunJournal(BaseCallbackHandler):
         self._seen_llm_starts: set[str] = set()  # langchain run_ids that fired on_chat_model_start
         self._current_run_tool_call_names: dict[str, str] = {}
         self._active_tool_names: dict[str, str] = {}
-        self._deferred_permit_results: set[str] = set()
+        self._deferred_cvci_card_results: set[str] = set()
         self._persisted_ai_message_identities: set[str] = set()
         self._persisted_tool_message_identities: set[str] = set()
 
@@ -777,20 +786,21 @@ class RunJournal(BaseCallbackHandler):
         tool_name = serialized.get("name") if isinstance(serialized, Mapping) else None
         if isinstance(tool_name, str) and tool_name:
             self._active_tool_names[tool_run_id] = tool_name
-            if tool_name in {CVCI_PERMIT_ORIGINAL_TOOL, f"cvci_{CVCI_PERMIT_ORIGINAL_TOOL}"} and (metadata or {}).get(CVCI_PERMIT_ORIGINAL_TRUST_TAG) is True:
-                self._deferred_permit_results.add(tool_run_id)
+            trust_tag = _CVCI_CARD_TRUST_TAGS.get(tool_name)
+            if trust_tag and (metadata or {}).get(trust_tag) is True:
+                self._deferred_cvci_card_results.add(tool_run_id)
         logger.debug("Tool start for node %s, tool_run_id=%s, tags=%s", run_id, tool_run_id, tags)
 
     def on_tool_end(self, output, *, run_id, parent_run_id=None, **kwargs):
         """Handle tool end event, append message and clear node data"""
         tool_run_id = str(run_id)
         active_tool_name = self._active_tool_names.pop(tool_run_id, None)
-        deferred = tool_run_id in self._deferred_permit_results
-        self._deferred_permit_results.discard(tool_run_id)
+        deferred = tool_run_id in self._deferred_cvci_card_results
+        self._deferred_cvci_card_results.discard(tool_run_id)
         try:
             if isinstance(output, ToolMessage):
-                # The permit middleware adds the card and removes the upstream
-                # file reference after this callback. Reconcile its final message.
+                # The CVCI middleware creates a public card from private
+                # metadata after this callback. Reconcile its final message.
                 if deferred:
                     return
                 msg = cast(ToolMessage, output)
@@ -827,7 +837,7 @@ class RunJournal(BaseCallbackHandler):
 
     def on_tool_error(self, error, *, run_id, **kwargs):
         self._active_tool_names.pop(str(run_id), None)
-        self._deferred_permit_results.discard(str(run_id))
+        self._deferred_cvci_card_results.discard(str(run_id))
 
     # -- Internal methods --
 

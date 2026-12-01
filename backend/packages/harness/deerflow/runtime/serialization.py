@@ -13,9 +13,10 @@ from __future__ import annotations
 from typing import Any
 
 from deerflow.agents.cvci_maps import CVCI_MAP_PRIVATE_CHANNELS
+from deerflow.agents.cvci_passage_images import CVCI_PASSAGE_IMAGES_CHANNEL
 from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_CHANNEL
 
-_PRIVATE_CVCI_CHANNELS = CVCI_MAP_PRIVATE_CHANNELS | {CVCI_PERMIT_ORIGINAL_CHANNEL}
+_PRIVATE_CVCI_CHANNELS = CVCI_MAP_PRIVATE_CHANNELS | {CVCI_PASSAGE_IMAGES_CHANNEL, CVCI_PERMIT_ORIGINAL_CHANNEL}
 
 
 def serialize_lc_object(obj: Any) -> Any:

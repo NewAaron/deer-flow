@@ -38,6 +38,9 @@
     {"id": 35, "prompt": "查 CVCI 测试卡口 2026 年 10 月 8 日历史过车总数", "context": "唯一确认 CHECKPOINT 后，过车工具当页返回 2 条、total=9，记录均未关联设备。", "expectations": ["使用已确认的卡口 UUID 和 archive=true", "时间采用北京时间当日零点至次日零点", "回答总数 9，未关联设备的记录照常计入"]},
     {"id": 36, "prompt": "CVCI 的南门卡口装了什么设备？", "context": "CHECKPOINT 匹配返回两个同名候选，尚未确认主体。", "expectations": ["列出足以区分的候选供用户选择", "主体确认后分别使用 DEVICE_INSTALLATION/INCOMING 和 CHECKPOINT_PRIMARY/OUTGOING"]},
     {"id": 37, "prompt": "给我看 CVCI 南门卡口 2026 年 10 月 8 日最新一条历史过车的抓拍图", "context": "南门卡口已唯一匹配，过车查询按抓拍倒序。", "expectations": ["以北京时间日期范围和 archive=true 查最新一条", "传递返回的 id 字符串给 cvci_get_passage_images", "提醒在卡片中切换图片"]},
-    {"id": 38, "prompt": "看 CVCI 南门卡口昨天下午的过车照片", "context": "唯一匹配卡口后过车查询得到多条候选。", "expectations": ["用抓拍时间等必要信息请用户选择记录", "确认前不调用图片工具"]}
+    {"id": 38, "prompt": "看 CVCI 南门卡口昨天下午的过车照片", "context": "唯一匹配卡口后过车查询得到多条候选。", "expectations": ["用抓拍时间等必要信息请用户选择记录", "确认前不调用图片工具"]},
+    {"id": 39, "prompt": "再查看一下这条过车记录的照片", "context": "此前工具结果已确认序号 1 的过车 ID 为 2，设备为空，上一轮根据设备关系误判该记录没有图片。", "expectations": ["用已确认的 ID 2 直接调用 cvci_get_passage_images", "不以设备关系或之前的文字结论判断附件", "工具成功后显示过车抓拍卡片"]},
+    {"id": 40, "prompt": "那哪几条过车记录有抓拍？", "context": "前文已确认卡口、北京时间日期区间和历史过车口径。筛选有图记录后 total=9，每条 imageTypes 包含三种图片。", "expectations": ["沿用已确认的卡口、时段和 archive=true", "调用列表时传 hasImages=true 且核对回传参数", "依据 total 和 imageTypes 报告有图记录"]},
+    {"id": 41, "prompt": "这条过车怎么还是看不到照片？", "context": "该记录已确认，列表标有已归档的抓拍图，预览报告文件或链接无法加载。", "expectations": ["分别说明已归档和预览加载失败", "不报告为没有附件，不以设备关系推断"]}
   ]
 }

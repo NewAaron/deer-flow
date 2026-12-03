@@ -185,6 +185,8 @@ _SERVER_OWNED_MESSAGE_METADATA_KEYS = (
             SCHEDULED_ORIGIN_KEY,
             CVCI_MAP_MARKER,
             CVCI_PASSAGE_IMAGES_MARKER,
+            "cvci_device_video",
+            "cvci_report_file",
             CVCI_PERMIT_ORIGINAL_MARKER,
             _DYNAMIC_CONTEXT_REMINDER_KEY,
             _REMINDER_DATE_KEY,
@@ -629,7 +631,7 @@ def _normalize_input_messages(
 
 #: State channels only the server writes. ``goal_outcome`` is the "goal met"
 #: record that clearing a satisfied goal writes; a caller copy would forge one.
-SERVER_OWNED_STATE_CHANNELS = frozenset({"sandbox", "thread_data", "viewed_images", "goal_outcome", CVCI_PASSAGE_IMAGES_CHANNEL, CVCI_PERMIT_ORIGINAL_CHANNEL}) | CVCI_MAP_PRIVATE_CHANNELS
+SERVER_OWNED_STATE_CHANNELS = frozenset({"sandbox", "thread_data", "viewed_images", "goal_outcome", "cvci_device_video_receipts", CVCI_PASSAGE_IMAGES_CHANNEL, CVCI_PERMIT_ORIGINAL_CHANNEL}) | CVCI_MAP_PRIVATE_CHANNELS
 
 
 def _normalize_external_goal(value: Any, *, location: str) -> dict[str, Any] | None:

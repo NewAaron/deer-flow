@@ -179,6 +179,11 @@ def get_available_tools(
 
     # Conditionally add tools based on config
     builtin_tools = BUILTIN_TOOLS.copy()
+    cvci_enabled = any(plugin.name == "cvci-entities" and plugin.enabled for plugin in getattr(config, "plugins", ()))
+    if cvci_enabled and (groups is None or "file:write" in groups):
+        from deerflow.tools.builtins.cvci_report import cvci_export_report
+
+        builtin_tools.append(cvci_export_report)
     if scheduler_tools_enabled(config) and is_scheduler_capability(scheduler_capability):
         from deerflow.tools.scheduled_tasks import schedule_task, stop_scheduled_task
 
@@ -187,6 +192,10 @@ def get_available_tools(
         builtin_tools.extend((list_background_tasks, cancel_background_task))
     if include_upload_tool:
         builtin_tools.append(list_uploaded_files)
+        if cvci_enabled and (groups is None or "file:read" in groups):
+            from deerflow.tools.builtins.cvci_read_attachment import cvci_read_attachment
+
+            builtin_tools.append(cvci_read_attachment)
     skill_evolution_config = getattr(config, "skill_evolution", None)
     if getattr(skill_evolution_config, "enabled", False):
         from deerflow.tools.skill_manage_tool import skill_manage_tool

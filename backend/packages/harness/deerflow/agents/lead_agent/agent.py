@@ -34,6 +34,7 @@ from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.runnables import RunnableConfig
 
+from deerflow.agents.cvci_passage_images import passage_images_prompt_section
 from deerflow.agents.interaction_policy import resolve_run_interaction_policy
 from deerflow.agents.lead_agent.prompt import apply_prompt_template, has_bash_tool
 from deerflow.agents.middlewares.clarification_middleware import ClarificationMiddleware
@@ -574,12 +575,13 @@ def build_middlewares(
 
         middlewares.append(CvciMapMiddleware())
 
-    if cvci_oidc_enabled():
-        from deerflow.agents.middlewares.cvci_passage_images_middleware import CvciPassageImagesMiddleware
+    cvci_enabled = cvci_oidc_enabled()
+    if cvci_enabled:
         from deerflow.agents.middlewares.cvci_permit_original_middleware import CvciPermitOriginalMiddleware
+        from deerflow.agents.middlewares.cvci_video_middleware import CvciVideoMiddleware
 
-        middlewares.append(CvciPassageImagesMiddleware())
         middlewares.append(CvciPermitOriginalMiddleware())
+        middlewares.append(CvciVideoMiddleware())
 
     # Always inject current date (and optionally memory) as <system-reminder> into the
     # first HumanMessage to keep the system prompt fully static for prefix-cache reuse.
@@ -713,6 +715,11 @@ def build_middlewares(
         from deerflow.agents.middlewares.mcp_routing_middleware import assert_mcp_routing_before_deferred_filter
 
         assert_mcp_routing_before_deferred_filter(middlewares)
+
+    if cvci_enabled:
+        from deerflow.agents.middlewares.cvci_passage_images_middleware import CvciPassageImagesMiddleware
+
+        middlewares.append(CvciPassageImagesMiddleware(deferred_names=deferred_setup.deferred_names if deferred_setup else frozenset()))
 
     # Coalesce every SystemMessage into a single leading one before the request
     # reaches the provider. Strict backends (vLLM, SGLang, Qwen, Anthropic)
@@ -1413,6 +1420,7 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
         app_config=resolved_app_config,
         deferred_names=setup.deferred_names,
         mcp_routing_hints_section=mcp_routing_hints_section,
+        cvci_passage_images_section=passage_images_prompt_section(final_tools, deferred_names=setup.deferred_names),
         user_id=resolved_user_id,
         skill_names=skill_setup.skill_names or None,
         allowed_subagents=allowed_subagents,

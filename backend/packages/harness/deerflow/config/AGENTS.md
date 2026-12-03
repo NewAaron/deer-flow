@@ -1,5 +1,10 @@
 ### Configuration System
 
+In CVCI standard deployments, effective extension reads enable the shipped
+`cvci-query` skill and the MCP endpoint pinned by `DEER_FLOW_CVCI_MCP_URL`.
+The private source JSON and its credential placeholders remain intact. A
+configured URL mismatch must fail before private headers reach a new endpoint.
+
 `Paths.user_projects_dir()` uses `extended_length_path()` on native Windows.
 All document paths, including staging and retention walks, inherit the same
 extended drive/UNC namespace even when the root itself is short. Persisted

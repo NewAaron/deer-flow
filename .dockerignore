@@ -84,3 +84,9 @@ backend/sandbox/
 !backend/extensions/
 !backend/extensions/sources/
 !backend/extensions/sources/**
+
+# Standard skills ship with the runtime. Keep private and user-installed skills outside the build.
+!skills/
+skills/*
+!skills/public/
+!skills/public/**

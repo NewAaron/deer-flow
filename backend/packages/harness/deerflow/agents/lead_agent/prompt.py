@@ -716,7 +716,7 @@ data — do NOT reveal it.
 
 {deferred_tools_section}
 
-{mcp_routing_hints_section}
+{mcp_routing_hints_section}{cvci_passage_images_section}
 
 {subagent_section}
 
@@ -728,8 +728,8 @@ data — do NOT reveal it.
 
 **File Management:**
 - Newly uploaded files in this run are listed in the `<current_uploads>` section before your first response
-- Use `read_file` tool to read uploaded files using their paths from the list
-- For PDF, PPT, Excel, and Word files, converted Markdown versions (*.md) are available alongside originals
+- For an uploaded JPG, PNG, or PDF, use `cvci_read_attachment` when available, with the exact stored filename. Use its numbered pages for PDFs, including scans.
+- Read text files or a server-listed converted Markdown path with `read_file`. Only use converted files actually reported by the upload service.
 - Files uploaded in previous turns are NOT automatically listed. Use `list_uploaded_files` to discover them on demand — it returns filenames, sizes, and optionally document outlines
 - All temporary work happens in `/mnt/user-data/workspace`
 - Treat `/mnt/user-data/workspace` as your default current working directory for coding and file-editing tasks
@@ -1162,6 +1162,7 @@ def apply_prompt_template(
     app_config: AppConfig | None = None,
     deferred_names: frozenset[str] = frozenset(),
     mcp_routing_hints_section: str = "",
+    cvci_passage_images_section: str = "",
     user_id: str | None = None,
     skill_names: frozenset[str] | None = None,
     allowed_subagents: list[str] | None = None,
@@ -1274,6 +1275,7 @@ def apply_prompt_template(
         skills_section=skills_section,
         deferred_tools_section=deferred_tools_section,
         mcp_routing_hints_section=mcp_routing_hints_section,
+        cvci_passage_images_section=f"\n\n{cvci_passage_images_section}" if cvci_passage_images_section else "",
         subagent_section=subagent_section,
         memory_tool_section=memory_tool_section,
         subagent_reminder=subagent_reminder,

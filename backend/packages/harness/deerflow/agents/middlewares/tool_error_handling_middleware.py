@@ -399,7 +399,8 @@ def _build_runtime_middlewares(
     if include_uploads:
         from deerflow.agents.middlewares.uploads_middleware import UploadsMiddleware
 
-        thread_hooks.append(UploadsMiddleware())
+        cvci_media = any(plugin.name == "cvci-entities" and plugin.enabled for plugin in getattr(app_config, "plugins", ()))
+        thread_hooks.append(UploadsMiddleware(cvci_media=cvci_media))
     thread_hooks.append(
         SandboxMiddleware(
             lazy_init=lazy_init,

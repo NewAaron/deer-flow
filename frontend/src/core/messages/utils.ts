@@ -10,6 +10,10 @@ import {
   type CvciPermitOriginal,
 } from "@/core/cvci-permit-original/tool-result";
 import {
+  readDeviceVideo,
+  type DeviceVideo,
+} from "@/core/cvci-video/tool-result";
+import {
   parseScheduleToolResult,
   SCHEDULE_TASK_TOOL_NAME,
   type ScheduleToolResult,
@@ -75,6 +79,7 @@ export type MessageGroup =
   | AssistantClarificationGroup
   | AssistantSubagentGroup
   | AssistantCvciMapGroup
+  | (GenericMessageGroup<"assistant:cvci-video"> & { video: DeviceVideo })
   | AssistantCvciPermitOriginalGroup
   | AssistantCvciPassageImagesGroup
   | AssistantScheduledTaskGroup;
@@ -168,6 +173,7 @@ export function getMessageGroups(
     while (
       groups[index]?.type === "assistant:scheduled-task" ||
       groups[index]?.type === "assistant:cvci-map" ||
+      groups[index]?.type === "assistant:cvci-video" ||
       groups[index]?.type === "assistant:cvci-permit-original" ||
       groups[index]?.type === "assistant:cvci-passage-images"
     ) {
@@ -210,7 +216,15 @@ export function getMessageGroups(
       const mapId = readCvciMapId(message);
       const permitOriginal = readCvciPermitOriginal(message);
       const passage = readCvciPassageImages(message);
-      if (isClarificationToolMessage(message)) {
+      const video = readDeviceVideo(message);
+      if (exportedReport(message)) {
+        lastOpenGroup()?.messages.push(message);
+        groups.push({
+          id: message.id,
+          type: "assistant:present-files",
+          messages: [message],
+        });
+      } else if (isClarificationToolMessage(message)) {
         // Add to the preceding processing group to preserve tool-call association,
         // then also open a standalone clarification group for prominent display.
         lastOpenGroup()?.messages.push(message);
@@ -242,6 +256,18 @@ export function getMessageGroups(
             type: "assistant:cvci-permit-original",
             messages: [message],
             original: permitOriginal,
+          });
+        }
+      } else if (video) {
+        const id = `cvci-video:${video.cardId}`;
+        if (!renderedCardIds.has(id)) {
+          renderedCardIds.add(id);
+          lastOpenGroup()?.messages.push(message);
+          groups.push({
+            id,
+            type: "assistant:cvci-video",
+            messages: [message],
+            video,
           });
         }
       } else if (passage) {
@@ -1128,10 +1154,23 @@ export function hasToolCalls(message: Message) {
 }
 
 export function hasPresentFiles(message: Message) {
+  if (exportedReport(message)) return true;
   return (
     message.type === "ai" &&
     message.tool_calls?.some((toolCall) => toolCall.name === "present_files")
   );
+}
+
+function exportedReport(message: Message): string | null {
+  if (message.type !== "tool" || message.name !== "cvci_export_report")
+    return null;
+  const path = message.additional_kwargs?.cvci_report_file;
+  return typeof path === "string" &&
+    /^\/mnt\/user-data\/outputs\/CVCI报告-[0-9a-f]{12}\.(pptx|pdf|docx|xlsx)$/.test(
+      path,
+    )
+    ? path
+    : null;
 }
 
 /** The latest visible user input or clarification result delimits a run. */
@@ -1158,6 +1197,8 @@ export function isClarificationToolMessage(message: Message) {
 }
 
 export function extractPresentFilesFromMessage(message: Message) {
+  const report = exportedReport(message);
+  if (report) return [report];
   if (message.type !== "ai" || !hasPresentFiles(message)) {
     return [];
   }
@@ -1226,6 +1267,7 @@ export interface FileInMessage {
   filename: string;
   size: number; // bytes
   path?: string; // virtual path, may not be set during upload
+  markdown_path?: string; // server-issued virtual path, verified by the host
   status?: "uploading" | "uploaded";
 }
 

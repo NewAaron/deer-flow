@@ -5,6 +5,8 @@ description: Use this skill when the user requests to generate, create, or make 
 
 # PPT Generation Skill
 
+在 CVCI 助手中，如果工具列表包含 `cvci_export_report`，使用它生成可编辑的原生 PPTX 或 PDF。按用户确认的报告内容组织每页标题、段落和表格。直接使用工具生成的会话下载卡，跳过下文的脚本与整页图片工作流。
+
 ## Overview
 
 This skill generates professional PowerPoint presentations by creating AI-generated images for each slide and composing them into a PPTX file. The workflow includes planning the presentation structure with a consistent visual style, generating slide images sequentially (using the previous slide as a reference for style consistency), and assembling them into a final presentation.

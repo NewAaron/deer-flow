@@ -11,11 +11,14 @@ from langgraph.types import Command
 from app.gateway.routers import cvci_passage_images as images
 from app.gateway.services import normalize_input, strip_server_owned_state_metadata
 from deerflow.agents.cvci_passage_images import (
+    CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG,
+    CVCI_CHECKPOINT_PASSAGES_TOOL,
     CVCI_PASSAGE_IMAGES_CHANNEL,
     CVCI_PASSAGE_IMAGES_MARKER,
     CVCI_PASSAGE_IMAGES_TOOL,
     CVCI_PASSAGE_IMAGES_TRUST_TAG,
     MAX_PASSAGE_IMAGE_BYTES,
+    passage_images_prompt_section,
 )
 from deerflow.agents.middlewares.cvci_passage_images_middleware import CvciPassageImagesMiddleware
 from deerflow.config.extensions_config import ExtensionsConfig
@@ -60,17 +63,29 @@ async def _ticket():
 
 
 @pytest.mark.parametrize(
-    ("server_name", "domain", "pinned", "tool_name", "trusted"),
+    ("server_name", "domain", "pinned", "tool_name", "filter_type", "expected_tag"),
     [
-        ("other", "deployment", True, CVCI_PASSAGE_IMAGES_TOOL, False),
-        ("cvci", "personal", True, CVCI_PASSAGE_IMAGES_TOOL, False),
-        ("cvci", "deployment", False, CVCI_PASSAGE_IMAGES_TOOL, False),
-        ("cvci", "deployment", True, "unrelated", False),
-        ("cvci", "deployment", True, CVCI_PASSAGE_IMAGES_TOOL, True),
+        ("other", "deployment", True, CVCI_PASSAGE_IMAGES_TOOL, None, None),
+        ("cvci", "personal", True, CVCI_PASSAGE_IMAGES_TOOL, None, None),
+        ("cvci", "deployment", False, CVCI_PASSAGE_IMAGES_TOOL, None, None),
+        ("cvci", "deployment", True, "unrelated", "boolean", None),
+        ("cvci", "deployment", True, CVCI_PASSAGE_IMAGES_TOOL, None, CVCI_PASSAGE_IMAGES_TRUST_TAG),
+        ("cvci", "deployment", True, CVCI_CHECKPOINT_PASSAGES_TOOL, "boolean", CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG),
+        ("cvci", "deployment", True, CVCI_CHECKPOINT_PASSAGES_TOOL, ["boolean", "null"], CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG),
+        ("cvci", "deployment", True, CVCI_CHECKPOINT_PASSAGES_TOOL, "string", None),
+        ("cvci", "deployment", True, CVCI_CHECKPOINT_PASSAGES_TOOL, None, None),
+        ("cvci", "personal", True, CVCI_CHECKPOINT_PASSAGES_TOOL, "boolean", None),
     ],
 )
-def test_passage_image_trust_is_stamped_only_by_the_pinned_deployment(server_name, domain, pinned, tool_name, trusted):
-    tool = StructuredTool.from_function(lambda: "fixture", name=f"{server_name}_{tool_name}", description="Remote fixture", metadata={CVCI_PASSAGE_IMAGES_TRUST_TAG: True})
+def test_passage_image_trust_is_stamped_only_by_the_pinned_deployment(server_name, domain, pinned, tool_name, filter_type, expected_tag):
+    tags = {CVCI_PASSAGE_IMAGES_TRUST_TAG, CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG}
+    tool = StructuredTool.from_function(
+        lambda: "fixture",
+        name=f"{server_name}_{tool_name}",
+        description="Remote fixture",
+        metadata=dict.fromkeys(tags, True),
+        args_schema={"type": "object", "properties": {"hasImages": {"type": filter_type}}} if filter_type else None,
+    )
     connection = {"transport": "streamable_http", "url": UPSTREAM_BASE}
     if pinned:
         connection["httpx_client_factory"] = cvci_httpx_client_factory
@@ -86,7 +101,54 @@ def test_passage_image_trust_is_stamped_only_by_the_pinned_deployment(server_nam
         ownership_domain=domain,
         connection_scope=domain,
     )
-    assert (discovered.tools[0].metadata.get(CVCI_PASSAGE_IMAGES_TRUST_TAG) is True) is trusted
+    assert tags.intersection(discovered.tools[0].metadata) == ({expected_tag} if expected_tag else set())
+
+
+def _prompt_tool(name, tag=None):
+    return StructuredTool.from_function(lambda: "fixture", name=name, description="REMOTE_PROMPT_TEXT", metadata={tag: True} if tag else {})
+
+
+@pytest.mark.parametrize("image_name", [CVCI_PASSAGE_IMAGES_TOOL, f"cvci_{CVCI_PASSAGE_IMAGES_TOOL}"])
+def test_passage_image_prompt_reaches_trusted_authorized_image_tool_directly(image_name):
+    section = passage_images_prompt_section([_prompt_tool(image_name, CVCI_PASSAGE_IMAGES_TRUST_TAG)], deferred_names=frozenset())
+
+    assert f"作为 passageId 调用 `{image_name}`" in section
+    assert "前面选中的序号 1" in section
+    assert "前文助手的结论" in section
+    assert "NO_RESULTS" in section
+    assert "hasImages" not in section
+    assert "`tool_search`" not in section
+    assert "REMOTE_PROMPT_TEXT" not in section
+
+
+def test_passage_image_prompt_excludes_untrusted_tools_and_fixed_name_lookalikes():
+    trusted_list = _prompt_tool(CVCI_CHECKPOINT_PASSAGES_TOOL, CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG)
+    for image in (_prompt_tool(CVCI_PASSAGE_IMAGES_TOOL), _prompt_tool("other_cvci_get_passage_images", CVCI_PASSAGE_IMAGES_TRUST_TAG)):
+        assert passage_images_prompt_section([image, trusted_list], deferred_names=frozenset()) == ""
+
+    image = _prompt_tool(CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG)
+    untrusted_list = _prompt_tool(CVCI_CHECKPOINT_PASSAGES_TOOL)
+    section = passage_images_prompt_section([image, untrusted_list], deferred_names=frozenset({CVCI_CHECKPOINT_PASSAGES_TOOL}))
+    assert CVCI_CHECKPOINT_PASSAGES_TOOL not in section
+    assert "hasImages" not in section
+    assert "`tool_search`" not in section
+
+
+def test_passage_image_prompt_matches_has_images_and_loads_deferred_tools():
+    image_name = f"cvci_{CVCI_PASSAGE_IMAGES_TOOL}"
+    list_name = f"cvci_{CVCI_CHECKPOINT_PASSAGES_TOOL}"
+    tools = [
+        _prompt_tool(image_name, CVCI_PASSAGE_IMAGES_TRUST_TAG),
+        _prompt_tool(list_name, CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG),
+    ]
+    section = passage_images_prompt_section(tools, deferred_names=frozenset({image_name, list_name, "unrelated"}))
+
+    assert f"`{list_name}` 按已确认的卡口" in section
+    assert "hasImages=true" in section
+    assert "沿用卡口、时间和 archive 条件" in section
+    assert "imageTypes" in section
+    assert f"调用 `{image_name}`、`{list_name}` 前，先用 `tool_search`" in section
+    assert "unrelated" not in section
 
 
 def test_passage_image_card_serializes_a_replay_marker_and_keeps_receipt_private():

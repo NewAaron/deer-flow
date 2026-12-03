@@ -114,6 +114,7 @@ import { ConversationOutline } from "./conversation-outline";
 import { CvciPassageImagesCard } from "./cvci-passage-images-card";
 import { CvciPermitOriginalCard } from "./cvci-permit-original-card";
 import { CvciTrajectoryMapCard } from "./cvci-trajectory-map-card";
+import { DeviceVideoCard } from "./device-video-card";
 import {
   HumanInputCard,
   type HumanInputSubmitResult,
@@ -1498,6 +1499,16 @@ export function MessageList({
                     waitForResult={
                       thread.isLoading && groupIndex > latestHumanGroupIndex
                     }
+                  />,
+                );
+              } else if (group.type === "assistant:cvci-video") {
+                return withRunDuration(
+                  group,
+                  groupIndex,
+                  <DeviceVideoCard
+                    key={`${threadId}:${group.video.cardId}`}
+                    threadId={threadId}
+                    card={group.video}
                   />,
                 );
               } else if (group.type === "assistant:cvci-passage-images") {

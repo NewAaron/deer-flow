@@ -224,6 +224,8 @@ def apply_logging_level(name: str | None) -> None:
 class AppConfig(BaseModel):
     """Config for the DeerFlow application"""
 
+    cvci_vision_model: str | None = Field(default=None, description="Effective model profile name for CVCI image and scanned PDF extraction.")
+
     lead_prompt_overlay: PromptOverlay = Field(default_factory=PromptOverlay, description="Operator-owned literal prepend/append around the assembled lead-agent system prompt")
 
     log_level: str = Field(
@@ -525,6 +527,10 @@ class AppConfig(BaseModel):
             extensions_data.update(yaml_extensions_config.model_dump(by_alias=True, exclude_unset=True))
         config_data["extensions"] = extensions_data
 
+        if os.getenv("CVCI_VISION_MODEL"):
+            config_data["cvci_vision_model"] = os.environ["CVCI_VISION_MODEL"]
+        if os.getenv("CVCI_STANDARD_ASSISTANT") == "1":
+            cls._apply_cvci_deployment(config_data)
         result = cls.model_validate(config_data)
         if not result.models:
             logger.warning(
@@ -534,6 +540,27 @@ class AppConfig(BaseModel):
         acp_agents = cls._validate_acp_agents(config_data.get("acp_agents", {}))
         cls._apply_singleton_configs(result, acp_agents)
         return result
+
+    @staticmethod
+    def _apply_cvci_deployment(config: dict) -> None:
+        """Overlay standard capabilities on legacy private YAML without rewriting credentials or models."""
+        config["extensions"] = ExtensionsConfig.model_validate(config.get("extensions", {})).for_cvci_deployment().model_dump(by_alias=True)
+        plugins = config.setdefault("plugins", [])
+        plugin = next((item for item in plugins if item.get("name") == "cvci-entities"), None)
+        if plugin is None:
+            plugin = {"name": "cvci-entities", "package": "deerflow-extension-cvci-entities", "use": "deerflow_extension_cvci_entities:install"}
+            plugins.append(plugin)
+        plugin.update(enabled=True, required=True)
+        oidc = config.get("auth", {}).get("oidc", {})
+        provider = oidc.get("providers", {}).get("cvci")
+        if not provider:
+            raise ValueError("CVCI 标准部署缺少已有的 OIDC 提供方配置")
+        if public := os.getenv("CVCI_PUBLIC_ORIGIN"):
+            provider["issuer"] = public.rstrip("/") + "/sso/oidc"
+            provider["authorization_endpoint"] = provider["issuer"] + "/oauth2/authorize"
+        if public := os.getenv("ASSISTANT_PUBLIC_ORIGIN"):
+            oidc["frontend_base_url"] = public.rstrip("/")
+            provider["redirect_uri"] = oidc["frontend_base_url"] + "/api/v1/auth/callback/cvci"
 
     @classmethod
     def _validate_acp_agents(

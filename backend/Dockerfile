@@ -30,6 +30,7 @@ RUN apt-get update && apt-get install -y \
     curl \
     git \
     build-essential \
+    fonts-wqy-zenhei=0.9.45-8 \
     gnupg \
     ca-certificates \
     && mkdir -p /etc/apt/keyrings \
@@ -120,10 +121,13 @@ WORKDIR /app
 
 # Copy backend with pre-built virtualenv from builder
 COPY --from=builder /app/backend ./backend
+COPY skills/public /app/skills/public/
 
 # Preserve standard MIME classification used by artifact download protection.
 # The slim runtime otherwise lacks the database installed in the builder.
 COPY --from=builder /etc/mime.types /etc/mime.types
+COPY --from=builder /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
+COPY --from=builder /usr/share/doc/fonts-wqy-zenhei/copyright /usr/share/doc/fonts-wqy-zenhei/copyright
 
 # Expose Gateway API port.
 EXPOSE 8001

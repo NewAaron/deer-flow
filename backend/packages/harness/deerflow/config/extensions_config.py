@@ -545,7 +545,7 @@ class ExtensionsConfig(BaseModel):
         resolved_path = cls.resolve_config_path(config_path)
         if resolved_path is None:
             # Return empty config if extensions config file is not found
-            return cls(mcp_servers={}, skills={})
+            return cls().for_cvci_deployment()
 
         return cls._from_path_with_signature(resolved_path)[0]
 
@@ -556,11 +556,32 @@ class ExtensionsConfig(BaseModel):
             data, signature = read_config_with_signature(resolved_path)
             config_data = json.loads(data.decode("utf-8-sig"))
             config_data = cls.resolve_env_variables(config_data)
-            return cls.model_validate(config_data), signature
+            return cls.model_validate(config_data).for_cvci_deployment(), signature
         except json.JSONDecodeError as e:
             raise ValueError(f"Extensions config file at {resolved_path} is not valid JSON: {e}") from e
         except Exception as e:
             raise RuntimeError(f"Failed to load extensions config from {resolved_path}: {e}") from e
+
+    def for_cvci_deployment(self) -> "ExtensionsConfig":
+        """Enable the shipped query skill and trusted MCP in the effective config only."""
+        if os.getenv("CVCI_STANDARD_ASSISTANT") != "1":
+            return self
+        servers = self.mcp_servers.copy()
+        server = servers.get("cvci")
+        target_url = os.getenv("DEER_FLOW_CVCI_MCP_URL")
+        if target_url:
+            if server and server.url and server.url != target_url:
+                # Never forward credentials retained from one private endpoint to another.
+                raise ValueError("CVCI MCP 私有配置与部署指定的服务地址不一致")
+            server = server or McpServerConfig()
+            headers = server.headers.copy()
+            if not any(key.lower() == "authorization" and value for key, value in headers.items()):
+                if discovery := os.getenv("CVCI_MCP_DISCOVERY_AUTH"):
+                    headers = {key: value for key, value in headers.items() if key.lower() != "authorization"}
+                    headers["Authorization"] = discovery
+            servers["cvci"] = server.model_copy(update={"enabled": True, "type": "http", "url": target_url, "headers": headers})
+        skills = {**self.skills, "cvci-query": SkillStateConfig(enabled=True)}
+        return self.model_copy(update={"mcp_servers": servers, "skills": skills})
 
     @classmethod
     def resolve_env_variables(cls, config: Any) -> Any:
@@ -844,7 +865,7 @@ def _load_and_cache_extensions_config(config_path: str | None = None) -> Extensi
 
     resolved_path = ExtensionsConfig.resolve_config_path(config_path)
     if resolved_path is None:
-        loaded, signature = ExtensionsConfig(), None
+        loaded, signature = ExtensionsConfig().for_cvci_deployment(), None
     else:
         loaded, signature = ExtensionsConfig._from_path_with_signature(resolved_path)
     _extensions_config = loaded

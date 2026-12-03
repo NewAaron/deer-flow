@@ -17,7 +17,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.config import get_config
 
 from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL, CVCI_TRAJECTORY_TOOL, CVCI_TRAJECTORY_TRUST_TAG
-from deerflow.agents.cvci_passage_images import CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG
+from deerflow.agents.cvci_passage_images import CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG, CVCI_CHECKPOINT_PASSAGES_TOOL, CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG
 from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG
 from deerflow.config.extensions_config import ExtensionsConfig, McpServerConfig, resolve_effective_mcp_routing
 from deerflow.config.paths import VIRTUAL_PATH_PREFIX, Paths, get_paths
@@ -1197,13 +1197,23 @@ def _wrap_discovered_server_tools(
         # Adapters copy remote annotations into metadata. These flags are host-owned.
         metadata = {**(tool.metadata or {})}
         metadata.pop(CVCI_TRAJECTORY_TRUST_TAG, None)
+        metadata.pop(CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG, None)
         metadata.pop(CVCI_PASSAGE_IMAGES_TRUST_TAG, None)
+        metadata.pop("deerflow_trusted_device_video", None)
         metadata.pop(CVCI_PERMIT_ORIGINAL_TRUST_TAG, None)
         if ownership_domain == "deployment" and server_name == CVCI_SERVER and connection.get("httpx_client_factory") is cvci_httpx_client_factory:
             if original_name == CVCI_TRAJECTORY_TOOL:
                 metadata[CVCI_TRAJECTORY_TRUST_TAG] = True
             elif original_name == CVCI_PASSAGE_IMAGES_TOOL:
                 metadata[CVCI_PASSAGE_IMAGES_TRUST_TAG] = True
+            elif original_name == "cvci_preview_device_video":
+                metadata["deerflow_trusted_device_video"] = True
+            elif original_name == CVCI_CHECKPOINT_PASSAGES_TOOL:
+                schema = tool.args_schema
+                properties = schema.get("properties") if isinstance(schema, Mapping) else None
+                image_filter = properties.get("hasImages") if isinstance(properties, Mapping) else None
+                if isinstance(image_filter, Mapping) and image_filter.get("type") in ("boolean", ["boolean", "null"], ["null", "boolean"]):
+                    metadata[CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG] = True
             elif original_name == CVCI_PERMIT_ORIGINAL_TOOL:
                 metadata[CVCI_PERMIT_ORIGINAL_TRUST_TAG] = True
         tool.metadata = metadata

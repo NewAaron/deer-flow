@@ -80,6 +80,7 @@ import {
 } from "./utils";
 
 export type ThreadStreamOptions = {
+  allowWebSearch?: boolean;
   threadId?: string | null | undefined;
   displayThreadId?: string | null | undefined;
   /**
@@ -270,21 +271,27 @@ export function buildRunContext({
   locale,
   extraContext,
   conversationReferences,
+  allowWebSearch,
 }: {
   settings: LocalSettings["context"];
   threadId: string;
   locale?: Locale;
   extraContext?: Record<string, unknown>;
   conversationReferences?: string[];
+  allowWebSearch?: boolean;
 }): Record<string, unknown> {
   const ownedSettings = Object.fromEntries(
     Object.entries(settings).filter(
-      ([key]) => key !== "conversation_references",
+      ([key]) =>
+        key !== "conversation_references" && key !== "allow_web_search",
     ),
   );
+  const contextOverrides = { ...extraContext };
+  delete contextOverrides.allow_web_search;
   return {
-    ...extraContext,
+    ...contextOverrides,
     ...ownedSettings,
+    ...(allowWebSearch ? { allow_web_search: true } : {}),
     ...(typeof extraContext?.model_name === "string"
       ? { model_name: extraContext.model_name }
       : {}),
@@ -1958,6 +1965,7 @@ export function useThreadStream({
   displayThreadId,
   assistantId = "lead_agent",
   context,
+  allowWebSearch,
   isMock,
   onSend,
   onStart,
@@ -2806,6 +2814,9 @@ export function useThreadStream({
               locale,
               extraContext,
               conversationReferences: options?.conversationReferences,
+              allowWebSearch:
+                allowWebSearch &&
+                options?.additionalKwargs?.hide_from_ui !== true,
             }),
           },
         );
@@ -2829,6 +2840,7 @@ export function useThreadStream({
       t.uploads.uploadingFiles,
       locale,
       context,
+      allowWebSearch,
       queryClient,
       humanMessageCount,
       persistedMessages,
@@ -2944,7 +2956,12 @@ export function useThreadStream({
           // Replaying a turn never carries conversation references: the grant
           // is per send, so a regenerate or edit runs without them unless the
           // user attaches them again.
-          context: buildRunContext({ settings: context, threadId, locale }),
+          context: buildRunContext({
+            settings: context,
+            threadId,
+            locale,
+            allowWebSearch,
+          }),
         });
         void queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
         void queryClient.invalidateQueries({ queryKey: ["threads", "search"] });
@@ -2981,6 +2998,7 @@ export function useThreadStream({
     },
     [
       context,
+      allowWebSearch,
       locale,
       humanMessageCount,
       persistedMessages,

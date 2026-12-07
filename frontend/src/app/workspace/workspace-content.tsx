@@ -11,6 +11,7 @@ import { WorkspaceBrandHeader } from "@/components/workspace/workspace-brand";
 import { WorkspaceSettingsDeepLink } from "@/components/workspace/workspace-settings-deep-link";
 import { WorkspaceSidebar } from "@/components/workspace/workspace-sidebar";
 import { ExtensionPageBootstrap } from "@/core/extensions/hooks";
+import { AssistantDisplayBoundary } from "@/core/features/assistant-display";
 import { UserPreferencesBoundary } from "@/core/settings/user-preferences-boundary";
 
 function parseSidebarOpenCookie(
@@ -48,7 +49,13 @@ export async function WorkspaceContent({
             <GatewayOfflineBanner gatewayUnavailable={gatewayUnavailable} />
             <ModelLoadErrorBanner gatewayUnavailable={gatewayUnavailable} />
             <WorkspaceBrandHeader />
-            <div className="cvci-workspace-body">{children}</div>
+            <div className="cvci-workspace-body">
+              <AssistantDisplayBoundary
+                cvciDeployment={Boolean(process.env.CVCI_LOGIN_ORIGIN)}
+              >
+                {children}
+              </AssistantDisplayBoundary>
+            </div>
           </SidebarInset>
         </SidebarProvider>
         <CommandPalette />

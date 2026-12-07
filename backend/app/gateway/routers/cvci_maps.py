@@ -20,7 +20,7 @@ from app.gateway.authz import require_permission
 from app.gateway.deps import get_current_user, get_thread_store
 from app.gateway.services import build_thread_checkpoint_state_accessor
 from app.gateway.session_mcp_reader import cvci_map_mcp_reader_scope
-from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL, CVCI_MAPS_CHANNEL, cvci_maps_enabled
+from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL, CVCI_MAPS_CHANNEL, answer_maps_enabled, cvci_maps_enabled
 from deerflow.mcp.trusted_auth import CVCI_SERVER
 from deerflow.utils.thread_id import ThreadId
 
@@ -140,7 +140,7 @@ def _trajectory_response(result: Mapping[str, Any], query: _MapQuery, browser_ke
 @router.get("/{map_id}")
 @require_permission("threads", "read", owner_check=True, require_existing=True)
 async def read_cvci_map(thread_id: ThreadId, map_id: _Uuid, request: Request) -> JSONResponse:
-    if not cvci_maps_enabled():
+    if not cvci_maps_enabled() and not answer_maps_enabled():
         raise _map_not_found()
     if getattr(request.state, "auth_source", None) != AUTH_SOURCE_SESSION or not (owner := await get_current_user(request)):
         raise _map_error(403, "cvci_map_session_unavailable", "Sign in through CVCI to reopen this trajectory map.")
@@ -155,6 +155,14 @@ async def read_cvci_map(thread_id: ThreadId, map_id: _Uuid, request: Request) ->
     maps = values.get(CVCI_MAPS_CHANNEL) if isinstance(values, Mapping) else None
     entry = maps.get(map_id) if isinstance(maps, Mapping) else None
     if not isinstance(entry, Mapping) or entry.get("threadId") != thread_id:
+        raise _map_not_found()
+    if entry.get("version") == 2:
+        if not answer_maps_enabled():
+            raise _map_not_found()
+        from app.gateway.routers.answer_map import answer_map_response
+
+        return await answer_map_response(request, owner, thread_id, map_id, entry, values.get("messages", []))
+    if not cvci_maps_enabled():
         raise _map_not_found()
     try:
         query = _MapQuery.model_validate(entry)

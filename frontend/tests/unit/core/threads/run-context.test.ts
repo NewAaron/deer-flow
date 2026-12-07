@@ -10,6 +10,22 @@ const settings = {
 } as unknown as LocalSettings["context"];
 
 describe("buildRunContext", () => {
+  it("grants public web search only from the current composer state", () => {
+    const stale = { ...settings, allow_web_search: true };
+    const options = {
+      settings: stale,
+      threadId: "t-1",
+      extraContext: { allow_web_search: true },
+    };
+    expect(buildRunContext(options)).not.toHaveProperty("allow_web_search");
+    expect(
+      buildRunContext({ ...options, allowWebSearch: true }).allow_web_search,
+    ).toBe(true);
+    expect(
+      buildRunContext({ ...options, allowWebSearch: false }),
+    ).not.toHaveProperty("allow_web_search");
+  });
+
   it("uses the current UI locale instead of stale saved or caller context", () => {
     const stale = { ...settings, locale: "en-US" };
     const context = buildRunContext({

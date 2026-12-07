@@ -524,6 +524,8 @@ export const zhCN: Translations = {
     ultraModeDescription:
       "继承自 Pro 模式，可调用子代理分工协作，适合复杂多步骤任务，能力最强",
     reasoningEffort: "推理深度",
+    webSearch: "联网搜索",
+    webSearchUnavailable: "公网搜索未配置或暂不可用",
     reasoningEffortMinimal: "最低",
     reasoningEffortMinimalDescription: "检索 + 直接输出",
     reasoningEffortLow: "低",
@@ -897,6 +899,18 @@ export const zhCN: Translations = {
   },
 
   cvciMap: {
+    answerTitle: "本次回答的位置",
+    answerLoading: "正在加载位置地图…",
+    answerUnavailable: "此地图暂不可用。",
+    answerDenied: "当前账号无权查看此地图。",
+    answerChanged: "原查询的位置已变化，请重新查询。",
+    overview: "查看全球",
+    detail: "适应所示位置",
+    world: "全球地理概览 · Natural Earth",
+    lastKnown: "最后已知位置",
+    recent: "近期有效定位",
+    omitted: (n) => `另有 ${n} 项位置不可显示。`,
+    nativeOnly: "该 GCJ02 位置需要高德底图，全球概览无法可靠转换此坐标。",
     title: "车辆轨迹地图",
     loading: "正在加载轨迹地图…",
     counts: (shown, valid, total, segments) =>

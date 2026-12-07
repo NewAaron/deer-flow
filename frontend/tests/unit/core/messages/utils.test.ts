@@ -1262,6 +1262,11 @@ test("falls back to reasoning for a reasoning-only assistant turn's copy data", 
   ] as Message[];
 
   expect(getAssistantTurnCopyData(messages)).toBe("the actual reasoning");
+  expect(getMessageCopyData(messages[0]!, false)).toBe("");
+  expect(
+    getAssistantTurnCopyData(messages, { includeReasoning: false }),
+  ).toBeNull();
+  expect(getAssistantTurnCopyData(messages)).toBe("the actual reasoning");
 });
 
 test("settled copy data is derived once per messages array reference (#5094)", () => {

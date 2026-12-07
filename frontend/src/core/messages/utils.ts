@@ -1,6 +1,6 @@
 import type { AIMessage, Message } from "@langchain/langgraph-sdk";
 
-import { readCvciMapId } from "@/core/cvci-map/tool-result";
+import { readAnswerMapId, readCvciMapId } from "@/core/cvci-map/tool-result";
 import {
   readCvciPassageImages,
   type CvciPassageImages,
@@ -43,7 +43,9 @@ interface HumanMessageGroup extends GenericMessageGroup<"human"> {
 
 interface AssistantProcessingGroup extends GenericMessageGroup<"assistant:processing"> {}
 
-interface AssistantMessageGroup extends GenericMessageGroup<"assistant"> {}
+interface AssistantMessageGroup extends GenericMessageGroup<"assistant"> {
+  answerMapId?: string;
+}
 
 interface AssistantPresentFilesGroup extends GenericMessageGroup<"assistant:present-files"> {}
 
@@ -416,7 +418,19 @@ export function getMessageGroups(
       }
 
       if (becomesAssistantBubble) {
-        groups.push({ id: message.id, type: "assistant", messages: [message] });
+        const mapId =
+          currentTurnStartIndex >= 0 && messageIndex > currentTurnStartIndex
+            ? null
+            : readAnswerMapId(message);
+        const cardKey = mapId && `cvci-map:${mapId}`;
+        const showMap = cardKey && !renderedCardIds.has(cardKey);
+        if (showMap) renderedCardIds.add(cardKey);
+        groups.push({
+          id: message.id,
+          type: "assistant",
+          messages: [message],
+          ...(showMap && mapId ? { answerMapId: mapId } : {}),
+        });
       }
     }
   }
@@ -734,16 +748,23 @@ export function isAssistantMessageGroupStreaming(
 // are treated as immutable everywhere else, so the same reference always
 // yields the same result.
 const assistantTurnCopyDataCache = new WeakMap<Message[], string>();
+const assistantTurnAnswerCopyDataCache = new WeakMap<Message[], string>();
 
 export function getAssistantTurnCopyData(
   messages: Message[],
-  { isStreaming = false }: { isStreaming?: boolean } = {},
+  {
+    isStreaming = false,
+    includeReasoning = true,
+  }: { isStreaming?: boolean; includeReasoning?: boolean } = {},
 ) {
   if (isStreaming) {
     return null;
   }
 
-  const cached = assistantTurnCopyDataCache.get(messages);
+  const cache = includeReasoning
+    ? assistantTurnCopyDataCache
+    : assistantTurnAnswerCopyDataCache;
+  const cached = cache.get(messages);
   if (cached !== undefined) {
     return cached;
   }
@@ -752,23 +773,15 @@ export function getAssistantTurnCopyData(
     [...messages]
       .reverse()
       .filter((message) => message.type === "ai")
-      .map((message) => {
-        // extractContentFromMessage never returns null, so fall back to
-        // reasoning on empty text (same rule as getMessageCopyData) —
-        // otherwise a reasoning-only turn loses its copy button entirely.
-        const content = extractContentFromMessage(message);
-        return content.length > 0
-          ? content
-          : (extractReasoningContentFromMessage(message) ?? "");
-      })
+      .map((message) => getMessageCopyData(message, includeReasoning))
       .find((content) => content.length > 0) ?? null;
   if (copyData !== null) {
-    assistantTurnCopyDataCache.set(messages, copyData);
+    cache.set(messages, copyData);
   }
   return copyData;
 }
 
-export function getMessageCopyData(message: Message) {
+export function getMessageCopyData(message: Message, includeReasoning = true) {
   const content = extractContentFromMessage(message);
   if (message.type === "human") {
     return stripUploadedFilesTag(content);
@@ -776,7 +789,9 @@ export function getMessageCopyData(message: Message) {
   if (content.length > 0) {
     return content;
   }
-  return extractReasoningContentFromMessage(message) ?? "";
+  return includeReasoning
+    ? (extractReasoningContentFromMessage(message) ?? "")
+    : "";
 }
 
 export function extractTextFromMessage(message: Message) {

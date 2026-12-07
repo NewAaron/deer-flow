@@ -413,6 +413,8 @@ export interface Translations {
     ultraMode: string;
     ultraModeDescription: string;
     reasoningEffort: string;
+    webSearch: string;
+    webSearchUnavailable: string;
     reasoningEffortMinimal: string;
     reasoningEffortMinimalDescription: string;
     reasoningEffortLow: string;
@@ -737,6 +739,18 @@ export interface Translations {
   };
 
   cvciMap: {
+    answerTitle: string;
+    answerLoading: string;
+    answerUnavailable: string;
+    answerDenied: string;
+    answerChanged: string;
+    overview: string;
+    detail: string;
+    world: string;
+    lastKnown: string;
+    recent: string;
+    omitted: (n: number) => string;
+    nativeOnly: string;
     title: string;
     loading: string;
     counts: (

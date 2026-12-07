@@ -567,10 +567,10 @@ def build_middlewares(
         runtime_middleware_kwargs["deferred_setup"] = deferred_setup
     middlewares = build_lead_runtime_middlewares(**runtime_middleware_kwargs)
 
-    from deerflow.agents.cvci_maps import cvci_maps_enabled
+    from deerflow.agents.cvci_maps import answer_maps_enabled, cvci_maps_enabled
     from deerflow.mcp.trusted_auth import cvci_oidc_enabled
 
-    if cvci_maps_enabled():
+    if cvci_maps_enabled() or answer_maps_enabled():
         from deerflow.agents.middlewares.cvci_map_middleware import CvciMapMiddleware
 
         middlewares.append(CvciMapMiddleware())
@@ -1339,6 +1339,7 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
     is_webhook_channel = channel_name in _WEBHOOK_CHANNELS
     extra_tools = [update_agent] if agent_name and not is_webhook_channel else []
     from deerflow.agents.cvci_maps import cvci_maps_enabled
+    from deerflow.tools.cvci_web_search import cvci_public_web_search, public_search_admitted, public_search_input_notice
 
     if cvci_maps_enabled() and interaction_policy.allows_clarification and not channel_name and not cfg.get("is_subagent"):
         from deerflow.tools.builtins.cvci_trajectory_map import cvci_present_trajectory_map
@@ -1356,6 +1357,10 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
         app_config=resolved_app_config,
         chat_model=chat_model,
     )
+    main_web_chat = not agent_name and not channel_name and not cfg.get("is_subagent")
+    if main_web_chat and public_search_admitted():
+        raw_tools = [tool for tool in raw_tools if tool.name != "web_search"]
+        extra_tools.append(cvci_public_web_search)
     selected_child_model = cfg.get("subagent_model_name")
     if selected_child_model is not None:
         from deerflow.models.selection import authorize_selected_model, bind_selected_task_model
@@ -1429,6 +1434,8 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
         memory_enabled=memory_enabled,
         bash_available=has_bash_tool(authorized_tools),
     )
+    if main_web_chat and (search_notice := public_search_input_notice()):
+        system_prompt = f"{system_prompt}\n\n{search_notice}"
     bound_middlewares = normalize_middleware_state_schemas(middlewares, mode)
     verify_declared_tool_view(bound_middlewares, authorized_names=declared_authorized)
     graph = create_agent(

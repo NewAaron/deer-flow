@@ -25,11 +25,15 @@ _ReportKind = Literal["pdf", "pptx", "docx", "xlsx"]
 
 
 class ReportPage(BaseModel):
-    """One slide or PDF page. A table's first row contains its column headers."""
+    """报告的一页、一个章节或一个工作表。普通字段清单可以使用表头。
+
+    Excel 的 title 仅作工作表名。table 是从 A1 起按行排列的实际单元格，
+    table[0][0] 写入 A1，table[1][1] 写入 B2。指定地址时不要自行插入标题、表头或说明。
+    """
 
     title: Annotated[str, Field(min_length=1, max_length=72)]
     paragraphs: list[_Text] = Field(default_factory=list, max_length=14)
-    table: list[list[_Text]] = Field(default_factory=list, max_length=14)
+    table: list[list[_Text]] = Field(default_factory=list, max_length=14, description="各行按实际列顺序填写。Excel 的第一行直接写入工作表第 1 行，第一格为 A1。")
 
     @model_validator(mode="after")
     def validate_page(self):
@@ -211,7 +215,12 @@ def render_report(pages: list[ReportPage], kind: _ReportKind) -> bytes:
 
 @tool("cvci_export_report")
 def cvci_export_report(runtime: Runtime, kind: _ReportKind, pages: Annotated[list[ReportPage], Field(min_length=1, max_length=60)], tool_call_id: Annotated[str, InjectedToolCallId]) -> Command:
-    """在当前对话生成原生 Word、Excel、PowerPoint 或 PDF 下载卡。每种所需格式分别调用一次。每页提供标题与正文或表格。Word 每页一个章节；Excel 每页一个工作表，标题用作表名，表格从 A1 开始，正文置于表格后。"""
+    """在当前对话生成原生 Word、Excel、PowerPoint 或 PDF 下载卡。每种所需格式分别调用一次。
+
+    每页提供标题与正文或表格。Word 每页一个章节。Excel 每页一个工作表，title 仅为表名，
+    table 从 A1 开始，paragraphs 追加到表格下方。用户指定 Excel 地址时，按该地址填写实际行列，
+    不要额外添加标题行、表头、说明或正文。例如用户要求 A1 写入“样例”，应传 table=[["样例"]]、paragraphs=[]。
+    """
     thread = _get_thread_id(runtime)
     owner = resolve_runtime_user_id(runtime)
     if not thread or not owner or owner == DEFAULT_USER_ID:

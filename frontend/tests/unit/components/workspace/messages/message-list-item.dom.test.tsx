@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 
 import { MessageListItem } from "@/components/workspace/messages/message-list-item";
+import { AssistantReasoningVisibilityContext } from "@/core/features/assistant-display";
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
 import { zhCN } from "@/core/i18n/locales/zh-CN";
@@ -69,6 +70,27 @@ function renderRow(
 afterEach(cleanup);
 afterEach(() => {
   copyDataCalls.mockClear();
+});
+
+it("hides a reasoning-only row and disables its reasoning copy fallback", () => {
+  const message = {
+    ...makeMessage("ai"),
+    content: "",
+    additional_kwargs: { reasoning_content: "Unpublished reasoning." },
+  };
+  const draw = (showReasoning: boolean) =>
+    withI18n(
+      <AssistantReasoningVisibilityContext.Provider value={showReasoning}>
+        <MessageListItem message={message} threadId="thread-1" />
+      </AssistantReasoningVisibilityContext.Provider>,
+    );
+
+  const { container, rerender } = render(draw(true));
+  expect(screen.getByRole("button", { name: "Reasoning" })).toBeTruthy();
+  rerender(draw(false));
+  expect(screen.queryByRole("button", { name: "Reasoning" })).toBeNull();
+  expect(container.textContent).toBe("");
+  expect(copyDataCalls.mock.calls.at(-1)).toEqual([message, false]);
 });
 
 describe("MessageListItem edit shortcuts during IME composition", () => {

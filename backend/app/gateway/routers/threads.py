@@ -25,6 +25,8 @@ from langgraph.types import Overwrite
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 
+from app.gateway.answer_map_history import branch_answer_maps
+from app.gateway.auth_disabled import AUTH_SOURCE_SESSION
 from app.gateway.authz import require_permission
 from app.gateway.checkpoint_lineage import (
     CheckpointLineageError,
@@ -1163,8 +1165,11 @@ async def _branch_thread_with_reservation(
     if branch_reducer_fields is None:
         branch_reducer_fields = THREAD_STATE_REDUCER_FIELDS
 
+    copy_private_maps = getattr(request.state, "auth_source", None) == AUTH_SOURCE_SESSION and source_record.get("user_id") == get_effective_user_id()
+    head_values = branch_answer_maps(snapshot.values, thread_id, new_thread_id, same_owner=copy_private_maps)
+
     def branch_values(source_snapshot: Any, *, replaces: Any = None) -> dict[str, Any]:
-        source_values = dict(source_snapshot.values)
+        source_values = head_values if source_snapshot is snapshot else branch_answer_maps(source_snapshot.values, thread_id, new_thread_id, same_owner=copy_private_maps)
         values: dict[str, Any] = {}
         for key, value in source_values.items():
             if key in _BRANCH_EXCLUDED_CHANNELS:
@@ -1255,7 +1260,7 @@ async def _branch_thread_with_reservation(
     # visible only through the checkpoint overlay until it is re-branched.
     try:
         seed_events = build_branch_history_seed_events(
-            _checkpoint_messages(snapshot),
+            head_values.get("messages", []),
             thread_id=new_thread_id,
             run_id_prefix=f"branch-seed-{new_thread_id}",
             parent_thread_id=thread_id,

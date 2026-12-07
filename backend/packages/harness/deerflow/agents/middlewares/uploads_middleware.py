@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 _MAX_FILES_PER_CONTEXT_SECTION = 10
 _MAX_DISPLAY_FILE_SIZE_BYTES = 1024**4
-_CVCI_MEDIA = frozenset({".jpg", ".jpeg", ".png", ".pdf"})
+_CVCI_MEDIA = frozenset({".jpg", ".jpeg", ".png", ".pdf", ".xlsx"})
 
 
 def _extension_label(file: dict) -> str:
@@ -104,6 +104,8 @@ class UploadsMiddleware(AgentMiddleware[UploadsMiddlewareState]):
         if self._cvci_media and _extension_label(file) in _CVCI_MEDIA:
             if file.get("missing"):
                 lines.append("  The original is missing from this thread. Ask the user to upload it again.")
+            elif _extension_label(file) == ".xlsx":
+                lines.append("  Use cvci_read_attachment with the exact stored filename to read visible worksheet cells. Follow next_page and preserve the sheet name and row numbers.")
             else:
                 lines.append("  Use cvci_read_attachment with exactly the stored filename above. It reads original pixels and PDF pages; continue using next_page.")
             lines.append("")

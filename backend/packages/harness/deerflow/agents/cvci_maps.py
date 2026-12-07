@@ -13,7 +13,7 @@ CVCI_TRAJECTORY_TOOL = "cvci_get_vehicle_trajectory"
 CVCI_TRAJECTORY_TRUST_TAG = "deerflow_cvci_trajectory"
 CVCI_MAPS_CHANNEL = "cvci_maps"
 CVCI_MAP_SOURCES_CHANNEL = "cvci_map_sources"
-CVCI_MAP_PRIVATE_CHANNELS = frozenset({CVCI_MAPS_CHANNEL, CVCI_MAP_SOURCES_CHANNEL})
+CVCI_MAP_PRIVATE_CHANNELS = frozenset({CVCI_MAPS_CHANNEL, CVCI_MAP_SOURCES_CHANNEL, "cvci_answer_map_sources"})
 
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 
@@ -22,6 +22,11 @@ def cvci_maps_enabled() -> bool:
     from deerflow.mcp.trusted_auth import cvci_oidc_enabled
 
     return cvci_oidc_enabled() and os.environ.get("DEER_FLOW_CVCI_MAP_ENABLED") == "1"
+
+
+def answer_maps_enabled() -> bool:
+    """Allow operators to disable automatic cards independently of manual trajectory maps."""
+    return os.environ.get("DEER_FLOW_ANSWER_MAP_ENABLED") == "1"
 
 
 def _is_uuid(value: Any) -> bool:

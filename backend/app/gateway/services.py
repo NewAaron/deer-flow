@@ -115,6 +115,7 @@ from deerflow.sandbox.lease import SANDBOX_SERVER_OWNED_CONTEXT_KEYS
 from deerflow.scheduler.runtime import scheduler_tools_enabled
 from deerflow.scheduler.schedules import validate_timezone
 from deerflow.subagents.status_contract import SUBAGENT_ACCEPTANCE_VERDICT_KEY, SUBAGENT_RECEIPT_VERDICT_KEY, SUBAGENT_TOOL_RECEIPTS_KEY
+from deerflow.tools.cvci_web_search import PublicSearchRun, SearchBroker, public_search_scope, public_search_text
 from deerflow.trace_context import DEERFLOW_TRACE_METADATA_KEY, ensure_trace_context, ensure_trace_id
 from deerflow.utils.assembly_io import run_assembly
 from deerflow.utils.file_io import await_drained
@@ -2595,6 +2596,19 @@ async def start_run(
                     human_text = original
                 elif isinstance(original, list):
                     human_text = "\n".join(block["text"] for block in original if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str))
+            search_run = None
+            rejected_search_input = False
+            if (
+                body_context.get("allow_web_search") is True
+                and cvci_ticket_provider is not None
+                and body.assistant_id == "lead_agent"
+                and current_human_message is not None
+                and not current_human_message.additional_kwargs.get("hide_from_ui")
+            ):
+                search_text = public_search_text(human_text, current_human_message.additional_kwargs)
+                rejected_search_input = search_text is None
+                if search_text is not None and (search_broker := SearchBroker.from_environment()) is not None:
+                    search_run = PublicSearchRun(record.run_id, search_text, search_broker, cvci_ticket_provider)
             scheduler_capability = None
             if scheduler_tools_enabled(getattr(run_ctx, "app_config", None)):
                 client_timezone = await _client_timezone_from_context(body.context)
@@ -2613,7 +2627,7 @@ async def start_run(
                 except Exception:
                     logger.warning("Scheduler tool capability is unavailable for this run", exc_info=True)
             execution_context = replace(run_ctx, scheduler_capability=scheduler_capability) if scheduler_capability is not None else run_ctx
-            with trusted_mcp_ticket_scope(cvci_ticket_provider):
+            with trusted_mcp_ticket_scope(cvci_ticket_provider), public_search_scope(search_run, rejected_input=rejected_search_input):
                 await run_agent(
                     bridge,
                     run_mgr,

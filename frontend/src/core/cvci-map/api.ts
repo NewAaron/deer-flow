@@ -12,6 +12,52 @@ const point = z.object({
   startsSegment: z.boolean(),
 });
 
+const mapConfig = z.object({
+  available: z.literal(true),
+  provider: z.literal("AMAP"),
+  browserKey: z.string().regex(/^[a-f\d]{32}$/i),
+  securityProxyPath: z.literal("/_AMapService"),
+  validatedBounds: z.tuple([
+    z.literal(118),
+    z.literal(27),
+    z.literal(123),
+    z.literal(31.5),
+  ]),
+});
+const lngLat = z.tuple([
+  z.number().min(-180).max(180),
+  z.number().min(-90).max(90),
+]);
+const geometry = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("Point"), coordinates: lngLat }),
+  z.object({
+    type: z.literal("LineString"),
+    coordinates: z.array(lngLat).min(2),
+  }),
+  z.object({
+    type: z.literal("Polygon"),
+    coordinates: z.array(z.array(lngLat).min(4)).min(1),
+  }),
+]);
+const answerMapData = z.object({
+  schemaVersion: z.literal(2),
+  features: z.array(
+    z.object({
+      id: z.string().min(1),
+      label: z.string(),
+      coordinateSystem: z.enum(["WGS84", "GCJ02"]),
+      geometry,
+      eventTime: time.nullish(),
+      status: z.string().nullish(),
+    }),
+  ),
+  omittedCount: count,
+  config: mapConfig.nullable(),
+});
+export type AnswerMapData = z.infer<typeof answerMapData>;
+export type MapFeature = AnswerMapData["features"][number];
+export type LngLat = z.infer<typeof lngLat>;
+
 const mapData = z
   .object({
     schemaVersion: z.literal(1),
@@ -25,18 +71,7 @@ const mapData = z
     segmentCount: count,
     pointsTruncated: z.boolean(),
     points: z.array(point).max(20_000),
-    config: z.object({
-      available: z.literal(true),
-      provider: z.literal("AMAP"),
-      browserKey: z.string().regex(/^[a-f\d]{32}$/i),
-      securityProxyPath: z.literal("/_AMapService"),
-      validatedBounds: z.tuple([
-        z.literal(118),
-        z.literal(27),
-        z.literal(123),
-        z.literal(31.5),
-      ]),
-    }),
+    config: mapConfig,
   })
   .refine((data) => Date.parse(data.from) <= Date.parse(data.until));
 
@@ -54,6 +89,23 @@ export async function fetchCvciMap(
   mapId: string,
   signal: AbortSignal,
 ): Promise<CvciMapData> {
+  return fetchMap(threadId, mapId, signal, mapData);
+}
+
+export function fetchAnswerMap(
+  threadId: string,
+  mapId: string,
+  signal: AbortSignal,
+) {
+  return fetchMap(threadId, mapId, signal, answerMapData);
+}
+
+async function fetchMap<T>(
+  threadId: string,
+  mapId: string,
+  signal: AbortSignal,
+  schema: z.ZodType<T>,
+): Promise<T> {
   const url = `/api/threads/${encodeURIComponent(threadId)}/maps/${encodeURIComponent(mapId)}`;
   const init: RequestInit = { cache: "no-store", signal };
   let response = await fetchWithAuth(url, init);
@@ -68,7 +120,7 @@ export async function fetchCvciMap(
     throw new CvciMapRequestError("denied");
   if (response.status === 404) throw new CvciMapRequestError("unavailable");
   if (!response.ok) throw new CvciMapRequestError("retry");
-  const parsed = mapData.safeParse(await response.json());
+  const parsed = schema.safeParse(await response.json());
   if (!parsed.success) throw new CvciMapRequestError("retry");
   return parsed.data;
 }

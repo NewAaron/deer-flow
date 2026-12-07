@@ -52,3 +52,18 @@ def test_native_excel_preserves_first_cell_as_text_and_unique_sheet_names():
         assert doc.worksheets[1]["B2"].value == "=1+2"
         assert doc.worksheets[1]["B2"].data_type == "s"
         assert doc.worksheets[1]["A3"].value == "备注"
+
+
+def test_excel_explicit_cells_match_model_contract_without_added_headings():
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+
+    from deerflow.tools.builtins.cvci_report import cvci_export_report
+
+    spec = convert_to_openai_tool(cvci_export_report)["function"]
+    assert "A1" in spec["description"] and "paragraphs=[]" in spec["description"]
+    sheet_spec = spec["parameters"]["properties"]["pages"]["items"]
+    assert "table[0][0] 写入 A1" in sheet_spec["description"]
+    pages = [ReportPage(title="单元格", table=[["指定值"]]), ReportPage(title="矩阵", table=[["左上", "右上"], ["左下", "右下"]])]
+    with closing(load_workbook(BytesIO(render_report(pages, "xlsx")), read_only=True)) as book:
+        assert list(book["单元格"].values) == [("指定值",)]
+        assert book["矩阵"]["A1"].value == "左上" and book["矩阵"]["B2"].value == "右下"

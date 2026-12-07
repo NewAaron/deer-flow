@@ -11,6 +11,7 @@ import {
 import {
   memo,
   useCallback,
+  useContext,
   useId,
   useMemo,
   useState,
@@ -41,6 +42,7 @@ import {
   extractCitationSources,
 } from "@/core/citations/sources";
 import { readConversationReferences } from "@/core/conversation-references";
+import { AssistantReasoningVisibilityContext } from "@/core/features/assistant-display";
 import { useI18n } from "@/core/i18n/hooks";
 import {
   extractContentFromMessage,
@@ -179,6 +181,7 @@ export function MessageListItem({
   onEditAndRegenerate?: (replacementText: string) => void | Promise<boolean>;
 }) {
   const { t } = useI18n();
+  const showReasoning = useContext(AssistantReasoningVisibilityContext);
   const editLockedId = useId();
   const isHuman = message.type === "human";
   // One derivation serves both editing and the toolbar, and only runs when
@@ -189,9 +192,9 @@ export function MessageListItem({
   const copyData = useMemo(
     () =>
       isHuman || (!isLoading && showCopyButton)
-        ? (getMessageCopyData(message) ?? "")
+        ? getMessageCopyData(message, showReasoning)
         : "",
-    [isHuman, isLoading, showCopyButton, message],
+    [isHuman, isLoading, showCopyButton, message, showReasoning],
   );
   const editableText = isHuman ? copyData : "";
   const [isEditing, setIsEditing] = useState(false);
@@ -241,6 +244,7 @@ export function MessageListItem({
         artifactPaths={artifactPaths}
         knowledgeSources={knowledgeSources}
         runId={runId}
+        showReasoning={showReasoning}
         showWorkspaceChanges={showWorkspaceChanges}
         durationSeconds={durationSeconds}
         editState={
@@ -421,6 +425,7 @@ function MessageContent_({
   artifactPaths,
   knowledgeSources = [],
   runId,
+  showReasoning,
   showWorkspaceChanges = false,
   durationSeconds,
   editState,
@@ -432,6 +437,7 @@ function MessageContent_({
   artifactPaths: readonly string[];
   knowledgeSources?: readonly RetrievalSource[];
   runId?: string;
+  showReasoning: boolean;
   showWorkspaceChanges?: boolean;
   durationSeconds?: number;
   editState?: {
@@ -532,6 +538,7 @@ function MessageContent_({
 
   // Reasoning-only AI message (no main response content yet)
   if (!isHuman && reasoningContent && !rawContent) {
+    if (!showReasoning) return filesList;
     return (
       <AIElementMessageContent className={className}>
         <MessageReasoning
@@ -646,7 +653,7 @@ function MessageContent_({
   return (
     <AIElementMessageContent className={className}>
       {filesList}
-      {reasoningContent && (
+      {showReasoning && reasoningContent && (
         <MessageReasoning
           isLoading={isLoading}
           durationSeconds={durationSeconds}

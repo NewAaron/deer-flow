@@ -1,4 +1,4 @@
-"""Read pictures and paginated PDFs belonging to the current authenticated conversation."""
+"""Read pictures, paginated PDFs and visible spreadsheet cells belonging to the current authenticated conversation."""
 
 import asyncio
 import base64
@@ -150,18 +150,24 @@ def _pdf_pages(data: bytes, start_page: int) -> tuple[int, list[dict]]:
 
 @tool
 async def cvci_read_attachment(runtime: Runtime, filename: str, start_page: int = 1) -> dict:
-    """Extract visible text and fields from a JPG, PNG or PDF uploaded to this conversation.
+    """Extract visible text and fields from a JPG, PNG, PDF or XLSX uploaded to this conversation.
 
     Use the exact stored filename without a path. For PDF process numbered pages,
     following next_page until complete. Scans and images use the configured CVCI
-    vision model even when the chat model only supports text.
+    vision model even when the chat model only supports text. For XLSX follow next_page;
+    page.sheet identifies the worksheet and each text row starts with its original row number.
+    Empty/hidden cells and formulas are omitted. No formulas or external links are executed.
     """
     async with sandbox_authorization_scope_async(runtime):
         try:
             ext = Path(filename).suffix.lower()
-            if ext not in {".jpg", ".jpeg", ".png", ".pdf"}:
-                raise ValueError("支持读取 JPG、PNG 和 PDF。")
+            if ext not in {".jpg", ".jpeg", ".png", ".pdf", ".xlsx"}:
+                raise ValueError("支持读取 JPG、PNG、PDF 和 XLSX。")
             data, companion_ready = await asyncio.to_thread(_upload_bytes, runtime, filename)
+            if ext == ".xlsx":
+                from deerflow.tools.builtins.cvci_xlsx import read_xlsx
+
+                return await asyncio.to_thread(read_xlsx, data, filename, start_page)
             if ext != ".pdf":
                 if start_page != 1:
                     raise ValueError("图片只有一页。")

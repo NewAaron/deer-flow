@@ -397,6 +397,7 @@ class ThreadState(AgentState):
     summary_text: NotRequired[str | None]
     background_tasks: NotRequired[list[BackgroundTaskState]]
     cvci_map_sources: Annotated[dict[str, dict[str, Any]], or_]
+    cvci_answer_map_sources: Annotated[dict[str, dict[str, Any]], or_]
     cvci_maps: Annotated[dict[str, dict[str, Any]], or_]
     cvci_passage_image_receipts: Annotated[dict[str, dict[str, Any]], or_]
     cvci_device_video_receipts: Annotated[dict[str, dict[str, Any]], or_]

@@ -134,6 +134,10 @@ class CvciAuthorization:
             raise CvciAuthorizationError("CVCI authorization was rejected")
         return payload.get("data")
 
+    async def show_reasoning(self) -> bool:
+        """Read the presentation setting without modifying CVCI session state."""
+        return await self._post("display-config", {}) is True
+
     async def bind(self, grant: CvciGrant) -> str:
         session_id = secrets.token_urlsafe(32)
         await self._post("grant/bind", grant.model_dump())

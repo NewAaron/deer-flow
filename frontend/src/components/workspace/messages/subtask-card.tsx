@@ -8,7 +8,7 @@ import {
   WrenchIcon,
   XCircleIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ChainOfThought,
@@ -19,6 +19,7 @@ import { Shimmer } from "@/components/ai-elements/shimmer";
 import { Button } from "@/components/ui/button";
 import { ShineBorder } from "@/components/ui/shine-border";
 import { readKnowledgeSources } from "@/core/citations/sources";
+import { AssistantReasoningVisibilityContext } from "@/core/features/assistant-display";
 import { useI18n } from "@/core/i18n/hooks";
 import { hasToolCalls } from "@/core/messages/utils";
 import { useModels } from "@/core/models/hooks";
@@ -66,6 +67,7 @@ export function SubtaskCard({
   resultMessage?: Message;
 }) {
   const { t } = useI18n();
+  const showReasoning = useContext(AssistantReasoningVisibilityContext);
   const reportSources = useMemo(
     () =>
       resultMessage?.type === "tool" &&
@@ -83,6 +85,13 @@ export function SubtaskCard({
   );
   const [collapsed, setCollapsed] = useState(true);
   const task = resolveRenderedSubtask(useSubtask(taskId), fallbackTask)!;
+  // Older task calls can use the internal prompt as a fallback description.
+  const description =
+    !showReasoning &&
+    typeof task.prompt === "string" &&
+    task.description === task.prompt.trim()
+      ? t.subtasks.subtask
+      : task.description;
   const { models, tokenUsageEnabled } = useModels();
   const updateSubtask = useUpdateSubtask();
   const modelLabel = resolveSubtaskModelLabel(task.modelName, models);
@@ -97,17 +106,21 @@ export function SubtaskCard({
         : t.tokenUsage.unavailableShort
     : undefined;
 
-  // The card shows the subagent's step timeline (#3779): its reasoning turns
-  // (AI text) interleaved with the tools it ran (by name). See stepsForDisplay
-  // for what is kept/dropped.
-  const displaySteps = stepsForDisplay(task.steps, task.status);
+  const displaySteps = showReasoning
+    ? stepsForDisplay(task.steps, task.status)
+    : [];
 
   // Backfill step history on expand for historical runs (#3779). Live runs
   // already have steps from SSE, so the `steps.length` guard skips the fetch.
   const stepsCount = task.steps?.length ?? 0;
   const backfilledRef = useRef(false);
   useEffect(() => {
-    if (collapsed || backfilledRef.current || stepsCount > 0) {
+    if (
+      !showReasoning ||
+      collapsed ||
+      backfilledRef.current ||
+      stepsCount > 0
+    ) {
       return;
     }
     if (!threadId || !runId) {
@@ -124,7 +137,15 @@ export function SubtaskCard({
         // Allow a retry on the next expand if the fetch failed.
         backfilledRef.current = false;
       });
-  }, [collapsed, stepsCount, threadId, runId, taskId, updateSubtask]);
+  }, [
+    showReasoning,
+    collapsed,
+    stepsCount,
+    threadId,
+    runId,
+    taskId,
+    updateSubtask,
+  ]);
   const icon = useMemo(() => {
     if (task.status === "completed") {
       return <CheckCircleIcon className="size-3" />;
@@ -164,7 +185,7 @@ export function SubtaskCard({
               <ChainOfThoughtStep
                 className="min-w-24 flex-1 font-normal"
                 label={
-                  <span className="block truncate" title={task.description}>
+                  <span className="block truncate" title={description}>
                     {task.status === "in_progress" ? (
                       <Shimmer
                         as="span"
@@ -172,10 +193,10 @@ export function SubtaskCard({
                         duration={3}
                         spread={3}
                       >
-                        {task.description}
+                        {description}
                       </Shimmer>
                     ) : (
-                      task.description
+                      description
                     )}
                   </span>
                 }
@@ -205,9 +226,14 @@ export function SubtaskCard({
                     {icon}
                     <FlipDisplay
                       className="max-w-[420px] truncate pb-1"
-                      uniqueKey={task.latestMessage?.id ?? ""}
+                      uniqueKey={
+                        showReasoning
+                          ? (task.latestMessage?.id ?? "")
+                          : task.status
+                      }
                     >
-                      {task.status === "in_progress" &&
+                      {showReasoning &&
+                      task.status === "in_progress" &&
                       task.latestMessage &&
                       hasToolCalls(task.latestMessage)
                         ? explainLastToolCall(task.latestMessage, t)
@@ -226,7 +252,7 @@ export function SubtaskCard({
           </Button>
         </div>
         <ChainOfThoughtContent className="px-4 pb-4">
-          {task.prompt && (
+          {showReasoning && task.prompt && (
             <ChainOfThoughtStep
               label={
                 <SafeStreamdown

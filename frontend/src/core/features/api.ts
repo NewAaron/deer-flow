@@ -3,6 +3,8 @@ import { getBackendBaseURL } from "@/core/config";
 
 export interface FeaturesResponse {
   agents_api: { enabled: boolean };
+  assistant_display?: { show_reasoning: boolean };
+  web_search?: { available: boolean } | null;
   browser_control?: { enabled: boolean };
   mcp_tasks?: { enabled: boolean };
   subagent_batches?: {
@@ -80,12 +82,19 @@ export interface SubagentBatchesCapability {
   maxRunning: number;
 }
 
-export async function fetchFeatures(): Promise<FeaturesResponse> {
-  const res = await fetch(`${getBackendBaseURL()}/api/features`);
+export async function fetchFeatures(
+  init?: RequestInit,
+): Promise<FeaturesResponse> {
+  const res = await fetch(`${getBackendBaseURL()}/api/features`, init);
   if (!res.ok) {
     throw new Error(`Failed to load features: ${res.statusText}`);
   }
   return (await res.json()) as FeaturesResponse;
+}
+
+export async function fetchAssistantReasoningVisible(signal?: AbortSignal) {
+  const features = await fetchFeatures({ cache: "no-store", signal });
+  return features.assistant_display?.show_reasoning === true;
 }
 
 export async function fetchAgentsApiEnabled(): Promise<boolean> {

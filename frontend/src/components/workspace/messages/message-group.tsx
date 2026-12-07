@@ -19,7 +19,7 @@ import {
   SquareTerminalIcon,
   WrenchIcon,
 } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useState } from "react";
 
 import {
   ChainOfThought,
@@ -34,6 +34,7 @@ import {
   buildWriteFileArtifactURL,
   resolveArtifactURL,
 } from "@/core/artifacts/utils";
+import { AssistantReasoningVisibilityContext } from "@/core/features/assistant-display";
 import { useI18n } from "@/core/i18n/hooks";
 import { isErrorToolMessage } from "@/core/messages/tool-error";
 import { formatTokenCount } from "@/core/messages/usage";
@@ -86,6 +87,7 @@ function MessageGroupComponent({
   toolArtifacts,
 }: MessageGroupProps) {
   const { t } = useI18n();
+  const showProcessDetails = useContext(AssistantReasoningVisibilityContext);
   const markdownComponents = useMemo(
     () => ({ a: createMarkdownLinkComponent(threadId) }),
     [threadId],
@@ -100,22 +102,26 @@ function MessageGroupComponent({
     () => convertToSteps(messages, toolArtifacts),
     [messages, toolArtifacts],
   );
-  // Keep the original messages and tool associations intact. Only the display
-  // of clarification context moves outside the execution disclosure (#5503).
-  const clarificationTextSteps = useMemo(
+  // Keep user-facing Markdown visible even when a streaming message also has
+  // tool calls. Clarification context always sits outside the steps panel.
+  const standaloneTextSteps = useMemo(
     () =>
       allSteps.filter(
         (step): step is CoTAssistantTextStep =>
-          step.type === "assistantText" && step.isClarificationContext === true,
+          step.type === "assistantText" &&
+          (!showProcessDetails || step.isClarificationContext === true),
       ),
-    [allSteps],
+    [allSteps, showProcessDetails],
   );
   const steps = useMemo(
     () =>
-      allSteps.filter(
-        (step) => step.type !== "assistantText" || !step.isClarificationContext,
-      ),
-    [allSteps],
+      showProcessDetails
+        ? allSteps.filter(
+            (step) =>
+              step.type !== "assistantText" || !step.isClarificationContext,
+          )
+        : [],
+    [allSteps, showProcessDetails],
   );
   const stepIndexByStep = useMemo(
     () => new Map(steps.map((step, index) => [step, index] as const)),
@@ -357,7 +363,7 @@ function MessageGroupComponent({
       ? debugStepByMessageId.get(lastReasoningStep.messageId)
       : undefined;
 
-  const processingPanel = (
+  const processingPanel = showProcessDetails && (
     <ChainOfThought
       className={cn("w-full gap-2 rounded-lg border p-0.5", className)}
       open={true}
@@ -516,7 +522,7 @@ function MessageGroupComponent({
   return (
     <>
       {processingPanel}
-      {clarificationTextSteps.map((step) => (
+      {standaloneTextSteps.map((step) => (
         <div key={step.id} className="w-full">
           <MarkdownContent
             content={step.content}

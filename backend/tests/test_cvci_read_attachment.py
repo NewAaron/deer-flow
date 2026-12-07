@@ -160,3 +160,107 @@ def test_text_chat_has_attachment_reader_only_in_cvci(case):
 
     assert "cvci_read_attachment" in names(config)
     assert "cvci_read_attachment" not in names(config.model_copy(update={"plugins": []}))
+
+
+def workbook_bytes(make):
+    from openpyxl import Workbook
+
+    book = Workbook()
+    make(book, book.active)
+    output = BytesIO()
+    book.save(output)
+    book.close()
+    return output.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_xlsx_visible_original_rows_and_sheet_pages(case):
+    def make(book, sheet):
+        sheet.title = "坐标表"
+        sheet.append(["名称", "不展示", "WGS84 经度", "WGS84 纬度", "公式", "保密"])
+        sheet.append(["测试点", "private-col", 120.1551, 30.2741, "=1+1", "private-style"])
+        sheet["F2"].number_format = ";;;"
+        sheet.append(["private-row"])
+        sheet.row_dimensions[3].hidden = True
+        sheet.column_dimensions["B"].hidden = True
+        for i in range(4, 29):
+            sheet.append(["测试点", "hidden", 120.1551 + i / 1000, 30.2741])
+        book.create_sheet("隐藏表").sheet_state = "veryHidden"
+        book["隐藏表"]["A1"] = "private-sheet"
+        book.create_sheet("第二页")["A8"] = "可见内容"
+
+    name = "输入表.xlsx"
+    (case.folder / name).write_bytes(workbook_bytes(make))
+    results = [await reader.cvci_read_attachment.coroutine(case.runtime, name, i) for i in range(1, 4)]
+    assert [r["status"] for r in results] == ["ok"] * 3 and results[0]["total_pages"] == 3
+    assert [r.get("next_page") for r in results] == [2, 3, None]
+    p, q, r = (result["pages"][0] for result in results)
+    assert [item["sheet"] for item in (p, q, r)] == ["坐标表", "坐标表", "第二页"]
+    assert p["columns"] == [1, 3, 4, 5, 6] and "| 2 | 测试点 | 120.1551 | 30.2741 |" in p["text"]
+    assert r["row_start"] == r["row_end"] == 8 and q["row_start"] > p["row_end"]
+    assert "private-" not in str(results) and "=1+1" not in str(results) and not case.received
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from deerflow.agents.answer_map import attachment_points, point_keys
+
+    refs = attachment_points([ToolMessage(json.dumps(results[0], ensure_ascii=False), name="cvci_read_attachment", tool_call_id="worksheet")])
+    source = refs[point_keys([120.1551, 30.2741])[0]]
+    assert source[:3] == (name, 1, "WGS84")
+    assert (await reader.cvci_read_attachment.coroutine(case.runtime, name, 4))["status"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_xlsx_attachment_prompt_uses_scoped_tool(case):
+    from langchain_core.messages import HumanMessage
+
+    from deerflow.agents.middlewares.uploads_middleware import UploadsMiddleware
+
+    name = "data.xlsx"
+    (case.folder / name).write_bytes(workbook_bytes(lambda b, s: s.append(["test"])))
+    message = HumanMessage(content="读表", additional_kwargs={"files": [{"filename": name}]})
+    out = UploadsMiddleware(base_dir=str(case.paths.base_dir), cvci_media=True).before_agent({"messages": [message]}, case.runtime)
+    assert "cvci_read_attachment" in out["messages"][0].content and "worksheet" in out["messages"][0].content
+
+
+@pytest.mark.asyncio
+async def test_xlsx_reads_only_from_current_thread(case):
+    other = case.paths.sandbox_uploads_dir("other-thread", user_id="current-user")
+    other.mkdir(parents=True)
+    (other / "other.xlsx").write_bytes(workbook_bytes(lambda b, s: s.append(["private"])))
+    for name in ("other.xlsx", "../other.xlsx"):
+        assert (await reader.cvci_read_attachment.coroutine(case.runtime, name))["status"] == "error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restriction", ["external", "zip", "entries", "columns", "cells", "empty", "invalid", "badpage"])
+async def test_xlsx_refuses_unsupported_content_with_bounded_error(case, monkeypatch, restriction):
+    from deerflow.tools.builtins import cvci_xlsx
+
+    def make(book, s):
+        if restriction != "empty":
+            s.append(["A", "B"])
+        if restriction == "external":
+            s["A1"].hyperlink = "https://example.invalid/test"
+
+    data = workbook_bytes(make)
+    limits = {"zip": "_MAX_UNPACKED", "entries": "_MAX_ENTRIES", "columns": "_MAX_COLS", "cells": "_MAX_CELLS"}
+    if restriction in limits:
+        monkeypatch.setattr(cvci_xlsx, limits[restriction], 1)
+    (case.folder / "test.xlsx").write_bytes(data if restriction != "invalid" else b"not-a-workbook")
+    response = await reader.cvci_read_attachment.coroutine(case.runtime, "test.xlsx", 0 if restriction == "badpage" else 1)
+    assert response["status"] == "error" and "example.invalid" not in str(response) and not case.received
+
+
+@pytest.mark.asyncio
+async def test_xlsx_rows_hidden_by_default_are_not_disclosed(case):
+    def make(book, sheet):
+        sheet.sheet_format.zeroHeight = True
+        sheet["A1"] = "secret"
+        sheet["A2"] = "public"
+        sheet.row_dimensions[2].height = 16
+
+    (case.folder / "table.xlsx").write_bytes(workbook_bytes(make))
+    result = await reader.cvci_read_attachment.coroutine(case.runtime, "table.xlsx")
+    assert result["status"] == "ok" and "secret" not in str(result) and "public" in result["pages"][0]["text"]

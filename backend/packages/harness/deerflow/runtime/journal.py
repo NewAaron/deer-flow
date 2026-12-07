@@ -34,6 +34,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, ToolMessage, messages_from_dict
 from langgraph.types import Command
 
+from deerflow.agents.cvci_maps import CVCI_MAP_PRIVATE_CHANNELS
 from deerflow.agents.cvci_passage_images import CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG
 from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG
 from deerflow.agents.human_input import read_human_input_response
@@ -510,7 +511,9 @@ class RunJournal(BaseCallbackHandler):
         self._put(
             event_type=RUN_END_EVENT.event_type,
             category=RUN_END_EVENT.category,
-            content=outputs,
+            # The debug event feed is visible to the chat owner. Map readers
+            # alone may dereference private evidence with current permissions.
+            content={key: value for key, value in outputs.items() if key not in CVCI_MAP_PRIVATE_CHANNELS} if isinstance(outputs, Mapping) else outputs,
             metadata={"status": "success"},
         )
         self._flush_sync()

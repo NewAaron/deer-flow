@@ -26,6 +26,7 @@ from langchain_core.messages import BaseMessage
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from app.gateway.answer_map_history import project_answer_map_markers
 from app.gateway.artifact_archive import ArtifactArchiveError, ArtifactArchiveResult, build_artifact_archive
 from app.gateway.authz import require_cancel_permission_if, require_permission
 from app.gateway.checkpoint_lineage import (
@@ -1548,6 +1549,7 @@ async def list_thread_messages(
     if run_durations:
         stamp_turn_duration_on_last_ai(messages, run_durations)
 
+    await project_answer_map_markers(request, thread_id, messages)
     return messages
 
 
@@ -1616,6 +1618,7 @@ async def _enrich_thread_message_page(
     # endpoint was inlining the equivalent loop but stamping every AI row,
     # which #4163 fixed for the other paths and missed here.
     stamp_turn_duration_on_last_ai(data, run_durations)
+    await project_answer_map_markers(request, thread_id, data)
     return data
 
 
@@ -1682,6 +1685,7 @@ async def list_run_messages(
             if durations:
                 stamp_turn_duration_on_last_ai(data, durations)
 
+    await project_answer_map_markers(request, thread_id, data)
     return {"data": data, "has_more": has_more}
 
 

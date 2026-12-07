@@ -210,6 +210,16 @@ def session_mcp_reader_scope(request: Request, principal: ExtensionPrincipal, de
     return _session_mcp_reader_scope(request, principal, declarations, result_limit=_RESULT_LIMIT)
 
 
+def answer_map_reader_scope(request: Request, principal: ExtensionPrincipal, source: str):
+    """Authorize only the one read bound to the private receipt."""
+    from deerflow.agents.answer_map import ARCHIVE, ARCHIVE_READ, POSITION, TRAJECTORY
+    from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL
+
+    name = {ARCHIVE: ARCHIVE_READ, POSITION: POSITION, TRAJECTORY: CVCI_MAP_READ_TOOL}[source]
+    limit = _RESULT_LIMIT if source == POSITION else _CVCI_MAP_RESULT_LIMIT
+    return _session_mcp_reader_scope(request, principal, (McpReadTool(CVCI_SERVER, name),), result_limit=limit)
+
+
 def cvci_map_mcp_reader_scope(request: Request, principal: ExtensionPrincipal) -> AbstractContextManager[SessionMcpReader | None]:
     """Use the larger point-data budget exclusively for the host map tool."""
     from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL

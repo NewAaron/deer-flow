@@ -342,6 +342,7 @@ export function InputBox({
   draftAgentName,
   defaultModelName,
   knowledgeScopeControl,
+  webSearch,
   initialValue,
   onContextChange,
   onFollowupsVisibilityChange,
@@ -390,6 +391,11 @@ export function InputBox({
   defaultModelName?: string | null;
   /** Optional knowledge-scope control rendered directly after mode. */
   knowledgeScopeControl?: React.ReactNode;
+  webSearch?: {
+    available: boolean;
+    enabled: boolean;
+    onChange: (enabled: boolean) => void;
+  };
   initialValue?: string;
   onContextChange?: (
     // Explicit selections contain only the fields changed by that action,
@@ -3579,6 +3585,28 @@ export function InputBox({
               </PromptInputActionMenuContent>
             </PromptInputActionMenu>
             {knowledgeScopeControl}
+            {webSearch && (
+              <PromptInputButton
+                type="button"
+                aria-pressed={webSearch.enabled}
+                title={
+                  webSearch.available
+                    ? t.inputBox.webSearch
+                    : t.inputBox.webSearchUnavailable
+                }
+                disabled={composerLocked || !webSearch.available}
+                variant={webSearch.enabled ? "secondary" : "ghost"}
+                className="px-2 text-xs"
+                onClick={() => webSearch.onChange(!webSearch.enabled)}
+              >
+                {t.inputBox.webSearch}
+                {!webSearch.available && (
+                  <span className="sr-only">
+                    {t.inputBox.webSearchUnavailable}
+                  </span>
+                )}
+              </PromptInputButton>
+            )}
             {supportReasoningEffort && context.mode !== "flash" && (
               <PromptInputActionMenu>
                 <PromptInputActionMenuTrigger

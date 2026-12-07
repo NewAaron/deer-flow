@@ -11,6 +11,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { SubtaskCard } from "@/components/workspace/messages/subtask-card";
+import { AssistantReasoningVisibilityContext } from "@/core/features/assistant-display";
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
 import { fetchSubtaskSteps } from "@/core/tasks/api";
@@ -40,8 +41,8 @@ afterEach(() => {
   rs.clearAllMocks();
 });
 
-function setup(history = false) {
-  let completeArguments: () => void;
+function setup(history = false, showReasoning = true, isGroupLoading = true) {
+  let completeArguments: (description?: string) => void;
   let publish: ReturnType<typeof useUpdateSubtask>;
   let readTask: () => Subtask;
   function Messages() {
@@ -71,7 +72,7 @@ function setup(history = false) {
               ],
             },
           ],
-          () => true,
+          () => isGroupLoading,
           "Subtask failed",
           "Subtask",
         ),
@@ -83,10 +84,10 @@ function setup(history = false) {
     useEffect(() => {
       publish = update;
       readTask = () => tasksRef.current["task-1"]!;
-      completeArguments = () => {
+      completeArguments = (description = "Research the topic") => {
         update({ id: "task-1", modelName: "test-model" });
         setArgs({
-          description: "Research the topic",
+          description,
           prompt: "Find and compare reliable sources",
         });
       };
@@ -114,20 +115,84 @@ function setup(history = false) {
         value={{ locale: "en-US", setLocale: () => undefined, t: enUS }}
       >
         <SubtasksProvider>
-          <Messages />
+          <AssistantReasoningVisibilityContext.Provider value={showReasoning}>
+            <Messages />
+          </AssistantReasoningVisibilityContext.Provider>
         </SubtasksProvider>
       </I18nContext.Provider>
     </QueryClientProvider>,
   );
   return {
     ...view,
-    complete: () => completeArguments!(),
+    complete: (description?: string) => completeArguments!(description),
     publish: (task: Partial<Subtask> & { id: string }) => publish!(task),
     read: () => readTask!(),
   };
 }
 
 describe("SubtaskCard message synchronization", () => {
+  it.each([false, true])(
+    "uses the tool label only when execution details are visible (%s)",
+    async (showReasoning) => {
+      const view = setup(false, showReasoning);
+      await act(async () =>
+        view.publish({
+          id: "task-1",
+          latestMessage: {
+            id: "tool-message",
+            type: "ai",
+            content: "",
+            tool_calls: [
+              { name: "web_search", args: { query: "internal query" } },
+            ],
+          },
+        }),
+      );
+      const title = screen.getByRole("button").textContent;
+      expect(title?.includes("internal query")).toBe(showReasoning);
+      expect(title?.includes(enUS.subtasks.in_progress)).toBe(!showReasoning);
+    },
+  );
+
+  it("hides subagent execution details while retaining the final report", async () => {
+    const view = setup(false, false);
+    await act(async () => view.complete(""));
+    expect(screen.getByRole("button").textContent).not.toContain(
+      "Find and compare reliable sources",
+    );
+    expect(screen.getByText(enUS.subtasks.subtask)).toBeTruthy();
+    await act(async () =>
+      view.publish({
+        id: "task-1",
+        status: "completed",
+        result: "Final subagent report.",
+        steps: [
+          {
+            kind: "ai",
+            message_index: 1,
+            text: "Subagent internal reasoning.",
+          },
+          { kind: "tool", message_index: 2, text: "", tool_name: "read_file" },
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole("button"));
+    expect(await screen.findByText("Final subagent report.")).toBeTruthy();
+    expect(screen.queryByText("read_file")).toBeNull();
+    expect(screen.queryByText("Subagent internal reasoning.")).toBeNull();
+    expect(screen.queryByText("Find and compare reliable sources")).toBeNull();
+  });
+
+  it("shows a failed historical subtask without fetching hidden steps", () => {
+    setup(true, false, false);
+    expect(screen.getByRole("button").textContent).toContain(
+      enUS.subtasks.failed,
+    );
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByText(enUS.subtasks.failed)).toBeTruthy();
+    expect(fetchSubtaskSteps).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "renders forwarded evidence on completion/replay (replay=%s)",
     async (replay) => {

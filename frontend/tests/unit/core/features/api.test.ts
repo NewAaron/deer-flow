@@ -5,6 +5,7 @@ rs.mock("@/core/config", () => ({ getBackendBaseURL: () => "" }));
 
 import { fetch } from "@/core/api/fetcher";
 import {
+  fetchAssistantReasoningVisible,
   fetchConversationReferencesCapability,
   fetchScheduledTasksFeature,
   fetchSubagentBatchesCapability,
@@ -22,6 +23,34 @@ function jsonResponse(body: unknown): Response {
 beforeEach(() => {
   mockedFetch.mockReset();
 });
+
+it.each([
+  [true, true],
+  [false, false],
+  ["true", false],
+  [undefined, false],
+])(
+  "uses only a confirmed boolean to show assistant reasoning (%s)",
+  async (showReasoning, expected) => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse({
+        assistant_display:
+          showReasoning === undefined
+            ? undefined
+            : { show_reasoning: showReasoning },
+      }),
+    );
+    const { signal } = new AbortController();
+
+    await expect(fetchAssistantReasoningVisible(signal)).resolves.toBe(
+      expected,
+    );
+    expect(mockedFetch).toHaveBeenCalledWith("/api/features", {
+      cache: "no-store",
+      signal,
+    });
+  },
+);
 
 describe("subagent batch feature capability", () => {
   it("keeps repository and worker availability independent", async () => {

@@ -556,6 +556,9 @@ export const enUS: Translations = {
     ultraModeDescription:
       "Pro mode with subagents to divide work; best for complex multi-step tasks",
     reasoningEffort: "Reasoning Effort",
+    webSearch: "Web search",
+    webSearchUnavailable:
+      "Web search is not configured or is temporarily unavailable",
     reasoningEffortMinimal: "Minimal",
     reasoningEffortMinimalDescription: "Retrieval + Direct Output",
     reasoningEffortLow: "Low",
@@ -961,6 +964,19 @@ export const enUS: Translations = {
 
   // Scheduled tasks
   cvciMap: {
+    answerTitle: "Locations in this answer",
+    answerLoading: "Loading location map…",
+    answerUnavailable: "This location map is unavailable.",
+    answerDenied: "You do not have access to this map.",
+    answerChanged: "The original locations changed. Run the query again.",
+    overview: "View world",
+    detail: "Fit locations",
+    world: "Geographic overview · Natural Earth",
+    lastKnown: "Last known location",
+    recent: "Recent valid observation",
+    omitted: (n) => `${n} additional location(s) could not be displayed.`,
+    nativeOnly:
+      "This GCJ02 location needs the AMap basemap. The global overview cannot reliably transform these coordinates.",
     title: "Vehicle trajectory map",
     loading: "Loading trajectory map…",
     counts: (shown, valid, total, segments) =>

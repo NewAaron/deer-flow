@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Folder } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -42,6 +42,7 @@ import { WorkspaceSidebarTrigger } from "@/components/workspace/workspace-sideba
 import { useAuth } from "@/core/auth/AuthProvider";
 import { hasPermission, PERMISSIONS } from "@/core/auth/permissions";
 import {
+  fetchFeatures,
   useBrowserControlEnabled,
   useKnowledgeBaseEnabled,
 } from "@/core/features";
@@ -170,6 +171,19 @@ export default function ChatPage() {
   const [knowledgeScope, setKnowledgeScope] =
     useState<KnowledgeScopeSelection | null>(null);
   const previousConversationRef = useRef({ threadId, isNewThread });
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const { data: webSearchFeature } = useQuery({
+    queryKey: ["features", "web_search", user?.id],
+    queryFn: async ({ signal }) =>
+      (await fetchFeatures({ cache: "no-store", signal })).web_search ?? null,
+    enabled: !isMock && env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY !== "true",
+    retry: false,
+  });
+
+  useEffect(() => setWebSearchEnabled(false), [user?.id]);
+  useEffect(() => {
+    if (!webSearchFeature?.available) setWebSearchEnabled(false);
+  }, [webSearchFeature?.available]);
 
   useEffect(() => {
     setKnowledgeScope((current) => {
@@ -187,6 +201,7 @@ export default function ChatPage() {
       const isNewThreadRouteReplacement = previous.isNewThread && !isNewThread;
       if (!isNewThreadRouteReplacement) {
         setKnowledgeScope(selectorVisible ? ALL_KNOWLEDGE_SCOPE : null);
+        setWebSearchEnabled(false);
       }
     }
     previousConversationRef.current = { threadId, isNewThread };
@@ -214,6 +229,7 @@ export default function ChatPage() {
     threadId: isNewThread ? undefined : threadId,
     displayThreadId: threadId,
     context: settings.context,
+    allowWebSearch: webSearchFeature?.available === true && webSearchEnabled,
     isMock,
     // onSend only animates the UI; do NOT flip `isNewThread` here — the
     // LangGraph SDK eagerly fetches /history the moment it receives a
@@ -781,6 +797,15 @@ export default function ChatPage() {
                             onChange={setKnowledgeScope}
                           />
                         ) : undefined
+                      }
+                      webSearch={
+                        webSearchFeature
+                          ? {
+                              available: webSearchFeature.available,
+                              enabled: webSearchEnabled,
+                              onChange: setWebSearchEnabled,
+                            }
+                          : undefined
                       }
                       autoFocus={isWelcomeMode}
                       status={

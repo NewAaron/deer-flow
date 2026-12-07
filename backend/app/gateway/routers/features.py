@@ -7,9 +7,10 @@ request, while startup-scoped capabilities report the runtime that actually
 started.
 """
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
+from app.gateway.auth.cvci import CvciAuthorizationError, get_cvci_authorization, read_session_reference
 from app.gateway.browser_capability import browser_capability
 from app.gateway.conversation_access import conversation_references_enabled
 from app.gateway.deps import get_config
@@ -17,8 +18,10 @@ from app.gateway.routers.thread_activity import thread_activity_available
 from app.gateway.run_models import MAX_CONVERSATION_REFERENCES
 from deerflow.config.app_config import AppConfig
 from deerflow.knowledge.providers import get_knowledge_capabilities
+from deerflow.mcp.trusted_auth import cvci_oidc_enabled
 from deerflow.scheduler.runtime import scheduler_tools_enabled
 from deerflow.subagents.capacity import configured_subagent_max_running
+from deerflow.tools.cvci_web_search import SearchBroker
 
 router = APIRouter(prefix="/api", tags=["features"])
 
@@ -82,6 +85,18 @@ class ThreadActivityFeature(BaseModel):
     available: bool = Field(..., description="Whether GET /api/thread-activity, POST /api/threads/{thread_id}/read and the thread search `unread` field work (SQL persistence)")
 
 
+class AssistantDisplayFeature(BaseModel):
+    """Presentation settings for assistant messages."""
+
+    show_reasoning: bool = Field(..., description="Whether the chat UI displays model reasoning")
+
+
+class WebSearchFeature(BaseModel):
+    """Availability of public web search in the CVCI chat."""
+
+    available: bool = Field(..., description="Whether the platform search provider has credentials")
+
+
 class FeaturesResponse(BaseModel):
     """Frontend-facing feature availability flags."""
 
@@ -93,16 +108,20 @@ class FeaturesResponse(BaseModel):
     knowledge_base: KnowledgeBaseFeature
     scheduled_tasks: ScheduledTasksFeature
     thread_activity: ThreadActivityFeature
+    assistant_display: AssistantDisplayFeature
+    web_search: WebSearchFeature | None = None
 
 
 @router.get(
     "/features",
     response_model=FeaturesResponse,
+    response_model_exclude_none=True,
     summary="List Feature Flags",
     description="Report which optional features are available, so the frontend can gate UI before issuing requests.",
 )
-async def list_features(request: Request, config: AppConfig = Depends(get_config)) -> FeaturesResponse:
+async def list_features(request: Request, response: Response, config: AppConfig = Depends(get_config)) -> FeaturesResponse:
     """Return availability of optional frontend features."""
+    response.headers["Cache-Control"] = "no-store"
     browser = browser_capability(config)
     subagent_batch_worker_running = bool(getattr(request.app.state, "subagent_batches_available", False))
     return FeaturesResponse(
@@ -134,7 +153,32 @@ async def list_features(request: Request, config: AppConfig = Depends(get_config
         scheduled_tasks=_scheduled_tasks_feature(request, config),
         # Startup-scoped: the read repository exists only with SQL persistence.
         thread_activity=ThreadActivityFeature(available=thread_activity_available(request.app.state)),
+        assistant_display=AssistantDisplayFeature(show_reasoning=await _show_reasoning(request)),
+        web_search=await _web_search_feature(request),
     )
+
+
+async def _web_search_feature(request: Request) -> WebSearchFeature | None:
+    if not cvci_oidc_enabled():
+        return None
+    if get_cvci_authorization(request) is None or read_session_reference(request) is None:
+        return WebSearchFeature(available=False)
+    broker = SearchBroker.from_environment()
+    return WebSearchFeature(available=broker is not None and await broker.available())
+
+
+async def _show_reasoning(request: Request) -> bool:
+    if not cvci_oidc_enabled():
+        return True
+
+    authorization = get_cvci_authorization(request)
+    if authorization is None:
+        return False
+
+    try:
+        return await authorization.show_reasoning()
+    except CvciAuthorizationError:
+        return False
 
 
 def _scheduled_tasks_feature(request: Request, config: AppConfig) -> ScheduledTasksFeature:

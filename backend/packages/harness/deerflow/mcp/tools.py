@@ -16,6 +16,7 @@ from urllib.request import url2pathname
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.config import get_config
 
+from deerflow.agents.answer_map import ARCHIVE, ARCHIVE_READ, POSITION, TRUST
 from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL, CVCI_TRAJECTORY_TOOL, CVCI_TRAJECTORY_TRUST_TAG
 from deerflow.agents.cvci_passage_images import CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG, CVCI_CHECKPOINT_PASSAGES_TOOL, CVCI_PASSAGE_IMAGES_TOOL, CVCI_PASSAGE_IMAGES_TRUST_TAG
 from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_TOOL, CVCI_PERMIT_ORIGINAL_TRUST_TAG
@@ -1190,18 +1191,21 @@ def _wrap_discovered_server_tools(
             continue
         prefix = f"{server_name}_"
         original_name = tool.name[len(prefix) :] if tool_name_prefix and tool.name.startswith(prefix) else tool.name
-        if server_name == CVCI_SERVER and original_name == CVCI_MAP_READ_TOOL:
+        if server_name == CVCI_SERVER and original_name in (CVCI_MAP_READ_TOOL, ARCHIVE_READ):
             # Only the authenticated Gateway map reader calls this operation.
             continue
         tag_mcp_tool(tool, server_name=server_name, transport=transport)
         # Adapters copy remote annotations into metadata. These flags are host-owned.
         metadata = {**(tool.metadata or {})}
+        metadata.pop(TRUST, None)
         metadata.pop(CVCI_TRAJECTORY_TRUST_TAG, None)
         metadata.pop(CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG, None)
         metadata.pop(CVCI_PASSAGE_IMAGES_TRUST_TAG, None)
         metadata.pop("deerflow_trusted_device_video", None)
         metadata.pop(CVCI_PERMIT_ORIGINAL_TRUST_TAG, None)
         if ownership_domain == "deployment" and server_name == CVCI_SERVER and connection.get("httpx_client_factory") is cvci_httpx_client_factory:
+            if original_name in (ARCHIVE, POSITION, CVCI_TRAJECTORY_TOOL):
+                metadata[TRUST] = original_name
             if original_name == CVCI_TRAJECTORY_TOOL:
                 metadata[CVCI_TRAJECTORY_TRUST_TAG] = True
             elif original_name == CVCI_PASSAGE_IMAGES_TOOL:

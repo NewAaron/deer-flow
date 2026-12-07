@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -35,6 +36,7 @@ import {
   createKnowledgeSourceReader,
   type RetrievalSource,
 } from "@/core/citations/sources";
+import { AssistantReasoningVisibilityContext } from "@/core/features/assistant-display";
 import { useI18n } from "@/core/i18n/hooks";
 import { getArtifactArchiveCandidatesByGroupIndex } from "@/core/messages/artifact-archive";
 import {
@@ -110,6 +112,7 @@ import { useMaybeSidecar } from "../sidecar/context";
 import { SkillUsageMenu } from "../skill-usage/skill-usage-menu";
 import { Tooltip } from "../tooltip";
 
+import { AnswerMapCard } from "./answer-map-card";
 import { ConversationOutline } from "./conversation-outline";
 import { CvciPassageImagesCard } from "./cvci-passage-images-card";
 import { CvciPermitOriginalCard } from "./cvci-permit-original-card";
@@ -390,6 +393,7 @@ export function MessageList({
   scheduledTaskEvents?: readonly ScheduledTaskEvent[];
 }) {
   const { t } = useI18n();
+  const showReasoning = useContext(AssistantReasoningVisibilityContext);
   const sidecar = useMaybeSidecar();
   const [selectionToolbar, setSelectionToolbar] =
     useState<SelectionToolbarState | null>(null);
@@ -995,7 +999,10 @@ export function MessageList({
       enableRegenerateForTurn: boolean,
       skills?: SkillUsage[],
     ) => {
-      const clipboardData = getAssistantTurnCopyData(messages, { isStreaming });
+      const clipboardData = getAssistantTurnCopyData(messages, {
+        isStreaming,
+        includeReasoning: showReasoning,
+      });
       const actionTarget = [...messages]
         .reverse()
         .find((message) => message.type === "ai" && message.id);
@@ -1096,6 +1103,7 @@ export function MessageList({
       onRegenerateMessage,
       regeneratingMessageId,
       replayActionBusy,
+      showReasoning,
       t.common.branch,
       t.common.regenerate,
     ],
@@ -1268,7 +1276,7 @@ export function MessageList({
               const displays = groupIsLoading
                 ? []
                 : getGroupRunDurations(group, groupIndex);
-              if (displays.length > 0) {
+              if (showReasoning && displays.length > 0) {
                 let reasoningTargets = reasoningTargetsCache.current.get(group);
                 if (!reasoningTargets) {
                   reasoningTargets = getRenderedReasoningMessages(group);
@@ -1392,6 +1400,13 @@ export function MessageList({
                         </div>
                       );
                     })}
+                    {group.type === "assistant" && group.answerMapId && (
+                      <AnswerMapCard
+                        key={`${threadId}:${group.answerMapId}`}
+                        threadId={threadId}
+                        mapId={group.answerMapId}
+                      />
+                    )}
                     {renderTokenUsage({
                       messages: group.messages,
                       turnUsageMessages,

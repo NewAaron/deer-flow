@@ -1,10 +1,12 @@
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.gateway.auth.cvci import CvciAuthorization
 from app.gateway.deps import get_config
 from app.gateway.routers import features
 
@@ -20,6 +22,7 @@ def isolated_worker_env(monkeypatch):
     """
     monkeypatch.delenv("GATEWAY_WORKERS", raising=False)
     monkeypatch.delenv("WEB_CONCURRENCY", raising=False)
+    monkeypatch.delenv("DEER_FLOW_CVCI_OIDC_ENABLED", raising=False)
 
 
 def _app_with_config(
@@ -91,6 +94,7 @@ def test_features_reports_agents_api_enabled() -> None:
         },
         "scheduled_tasks": {"available": False, "running": False, "tool_enabled": False, "min_interval_seconds": 60, "group_notifications": False},
         "thread_activity": {"available": False},
+        "assistant_display": {"show_reasoning": True},
     }
 
 
@@ -114,7 +118,49 @@ def test_features_reports_agents_api_disabled() -> None:
         },
         "scheduled_tasks": {"available": False, "running": False, "tool_enabled": False, "min_interval_seconds": 60, "group_notifications": False},
         "thread_activity": {"available": False},
+        "assistant_display": {"show_reasoning": True},
     }
+
+
+def test_cvci_reasoning_visibility_reads_current_config_and_fails_closed(monkeypatch) -> None:
+    monkeypatch.setenv("DEER_FLOW_CVCI_OIDC_ENABLED", "1")
+    app = _app_with_config(agents_api_enabled=True)
+    upstream_results = iter((False, True, "true", None, httpx.Response(503)))
+
+    def bridge(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/admin-api/cvci/internal/deerflow/display-config"
+        assert request.headers["X-CVCI-DeerFlow-Key"] == "test-gateway-key"
+        result = next(upstream_results)
+        if isinstance(result, httpx.Response):
+            return result
+        return httpx.Response(200, json={"code": 0, "data": result})
+
+    with TestClient(app) as client:
+        assert client.get("/api/features").json()["assistant_display"] == {"show_reasoning": False}
+        transport = httpx.MockTransport(bridge)
+        app.state.cvci_authorization = CvciAuthorization(None, httpx.AsyncClient(transport=transport), "http://system/admin-api/cvci/internal/deerflow", "test-gateway-key")
+        for visible in (False, True, False, False, False):
+            response = client.get("/api/features")
+            assert response.status_code == 200
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.json()["assistant_display"] == {"show_reasoning": visible}
+            assert response.json()["agents_api"]["enabled"] is True
+
+
+def test_cvci_search_availability_requires_a_browser_session(monkeypatch) -> None:
+    monkeypatch.setenv("DEER_FLOW_CVCI_OIDC_ENABLED", "1")
+    app = _app_with_config(agents_api_enabled=True)
+    status = AsyncMock(return_value=True)
+    app.state.cvci_authorization = SimpleNamespace(show_reasoning=AsyncMock(return_value=False))
+    monkeypatch.setattr(features.SearchBroker, "from_environment", lambda: SimpleNamespace(available=status))
+    with TestClient(app) as client:
+        assert client.get("/api/features").json()["web_search"] == {"available": False}
+        status.assert_not_called()
+        monkeypatch.setattr(features, "read_session_reference", lambda request: object())
+        assert client.get("/api/features").json()["web_search"] == {"available": True}
+        status.return_value = False
+        assert client.get("/api/features").json()["web_search"] == {"available": False}
 
 
 def test_features_reports_conversation_references_when_the_tool_is_configured() -> None:

@@ -556,7 +556,7 @@ export const enUS: Translations = {
     ultraModeDescription:
       "Pro mode with subagents to divide work; best for complex multi-step tasks",
     reasoningEffort: "Reasoning Effort",
-    webSearch: "Web search",
+    webSearch: "Allow web search",
     webSearchUnavailable:
       "Web search is not configured or is temporarily unavailable",
     reasoningEffortMinimal: "Minimal",

@@ -4,8 +4,9 @@ import logging
 from typing import Any
 
 from deerflow.config.extensions_config import ExtensionsConfig, McpServerConfig
+from deerflow.mcp.cleversee import CLEVERSEE_SERVER, CLEVERSEE_URL, cleversee_httpx_client
 from deerflow.mcp.headers import illegal_header_value_reason
-from deerflow.mcp.trusted_auth import cvci_httpx_client_factory, require_trusted_cvci_server
+from deerflow.mcp.trusted_auth import cvci_httpx_client_factory, cvci_oidc_enabled, require_trusted_cvci_server
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,8 @@ def build_server_params(server_name: str, config: McpServerConfig) -> dict[str, 
         params["url"] = config.url
         if trusted_cvci:
             params["httpx_client_factory"] = cvci_httpx_client_factory
+        elif server_name == CLEVERSEE_SERVER and transport_type == "http" and config.url == CLEVERSEE_URL and cvci_oidc_enabled():
+            params["httpx_client_factory"] = cleversee_httpx_client
         elif (config.model_extra or {}).get("personal_public_network") is True:
             from deerflow.mcp.personal_network import personal_httpx_client_factory
 

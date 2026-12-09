@@ -50,6 +50,44 @@ def test_duplicate_manifest_ids_fail_instead_of_shadowing(tmp_path):
         load_catalog(source)
 
 
+@pytest.mark.parametrize("search_name", ["search", "genoffice_search"])
+@pytest.mark.parametrize("cvci_enabled", [False, True])
+def test_cvci_genoffice_placeholder_does_not_reach_agent_tool_discovery(monkeypatch, search_name, cvci_enabled):
+    from langchain_core.tools import StructuredTool
+
+    from deerflow.config.app_config import AppConfig
+    from deerflow.config.sandbox_config import SandboxConfig
+    from deerflow.tools import get_available_tools
+    from deerflow.tools.builtins.tool_search import assemble_deferred_tools
+    from deerflow.tools.mcp_metadata import get_mcp_source, tag_mcp_tool
+
+    monkeypatch.setenv("DEER_FLOW_CVCI_OIDC_ENABLED", "1" if cvci_enabled else "0")
+    config = ExtensionsConfig.model_validate({"mcpServers": {"genoffice": {}, "catalog": {}}})
+    monkeypatch.setattr(ExtensionsConfig, "from_file", lambda *args: config)
+
+    def method(name, server_name):
+        tool = StructuredTool.from_function(lambda: None, name=name, description="Fixture MCP method.")
+        return tag_mcp_tool(tool, server_name=server_name)
+
+    tools = [
+        method(search_name, "genoffice"),
+        method("genoffice_render", "genoffice"),
+        method(search_name, "catalog"),
+    ]
+    monkeypatch.setattr("deerflow.mcp.cache.get_cached_mcp_tools", lambda: tools)
+    monkeypatch.setattr("deerflow.mcp.user_tools.get_user_mcp_tools", lambda: ([], ExtensionsConfig()))
+
+    app_config = AppConfig(models=[], sandbox=SandboxConfig(use="deerflow.sandbox.local:LocalSandboxProvider"))
+    available = get_available_tools(app_config=app_config)
+    for defer in (False, True):
+        configured, deferred = assemble_deferred_tools(available, enabled=defer)
+        by_name = {tool.name: tool for tool in configured}
+        assert get_mcp_source(by_name[search_name])["server_name"] == ("catalog" if cvci_enabled else "genoffice")
+        assert get_mcp_source(by_name["genoffice_render"])["server_name"] == "genoffice"
+        if defer:
+            assert {search_name, "genoffice_render"} <= deferred.deferred_names
+
+
 @pytest.mark.asyncio
 async def test_selected_mcp_executes_real_stdio_tool_without_mutating_shared_catalog(tmp_path, monkeypatch):
     """No network or LLM: discover and invoke an actual MCP subprocess."""

@@ -10,6 +10,7 @@ from deerflow.config import get_app_config
 from deerflow.config.app_config import AppConfig
 from deerflow.constants import CONVERSATION_TOOL_USE
 from deerflow.mcp.tasks.runtime import is_mcp_task_runtime_available
+from deerflow.mcp.trusted_auth import cvci_oidc_enabled
 from deerflow.reflection import resolve_variable
 from deerflow.sandbox.security import is_host_bash_allowed
 from deerflow.scheduler.runtime import SchedulerRunCapability, is_scheduler_capability, scheduler_tools_enabled
@@ -309,6 +310,17 @@ def get_available_tools(
                     personal_config = personal_config.model_copy(update={"mcp_servers": available_servers})
                 mcp_tools = [*mcp_tools, *personal_tools]
                 extensions_config = extensions_config.model_copy(update={"mcp_servers": {**extensions_config.mcp_servers, **personal_config.mcp_servers}})
+                if cvci_oidc_enabled():
+                    from deerflow.mcp.cleversee import managed_search_servers
+
+                    protected_servers = managed_search_servers(extensions_config)
+                    # The CVCI GenOffice deployment advertises a placeholder
+                    # search method alongside its working document methods.
+                    mcp_tools = [
+                        tool
+                        for tool in mcp_tools
+                        if (source := get_mcp_source(tool)) is None or (source["server_name"] not in protected_servers and not (source["server_name"] == "genoffice" and tool.name in {"search", "genoffice_search"}))
+                    ]
                 if mcp_plugins is not None:
                     from deerflow.capabilities.runtime import filter_mcp_plugins
 
@@ -350,6 +362,8 @@ def get_available_tools(
     # ordinary-first deduplication below, without dropping unrelated tools.
     plugin_tools = build_plugin_tools(extensions if extensions is not None else get_agent_build_extensions(), groups=groups)
     all_tools = [_ensure_sync_invocable_tool(t) for t in ordinary_tools + plugin_tools]
+    if cvci_oidc_enabled():
+        all_tools = [tool for tool in all_tools if tool.name not in {"web_search", "image_search", "web_fetch"}]
     seen_names: set[str] = set()
     unique_tools: list[BaseTool] = []
     for t in all_tools:

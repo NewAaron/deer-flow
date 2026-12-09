@@ -11,6 +11,21 @@ The CVCI assistant can show the current transport or disposal permit original in
 its chat. Open the original card to preview a PDF or image, or download the file.
 Each file request uses the current CVCI session and archive permissions.
 
+In the CVCI assistant, Allow web search defaults off for each chat. The
+deployment administrator can add `cleversee` under Capability Center → Tools &
+Integrations and enable it for the deployment. Use HTTP transport with the
+official Unified Search MCP endpoint
+`https://iqs-mcp.aliyuncs.com/mcp-servers/iqs-mcp-server-unifiedsearch`. Set the
+`X-API-Key` header to `$CLEVERSEE_MCP_API_KEY` and inject the value through
+private Gateway deployment configuration. General public queries use the
+official MCP, while queries restricted to official policy sites use the
+configured CVCI HTTP bridge. Both require the current chat's permission.
+For a Windows Docker Desktop deployment that reaches CleverSee through the
+local relay, run `node scripts/cleversee_mcp_relay.cjs` on the host and set
+`DEER_FLOW_CLEVERSEE_MCP_PROXY=http://host.docker.internal:18647` on the Gateway.
+This setting applies to the official CleverSee connection. TLS still terminates
+at CleverSee.
+
 English | [中文](./README_zh.md) | [日本語](./README_ja.md) | [Français](./README_fr.md) | [Русский](./README_ru.md) | [Português](./README_pt.md) | [한국어](./README_ko.md)
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](./backend/pyproject.toml)

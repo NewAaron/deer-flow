@@ -1339,7 +1339,7 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
     is_webhook_channel = channel_name in _WEBHOOK_CHANNELS
     extra_tools = [update_agent] if agent_name and not is_webhook_channel else []
     from deerflow.agents.cvci_maps import cvci_maps_enabled
-    from deerflow.tools.cvci_web_search import cvci_public_web_search, public_search_admitted, public_search_input_notice
+    from deerflow.tools.cvci_web_search import build_public_web_search, public_search_input_notice, public_search_interactive
 
     if cvci_maps_enabled() and interaction_policy.allows_clarification and not channel_name and not cfg.get("is_subagent"):
         from deerflow.tools.builtins.cvci_trajectory_map import cvci_present_trajectory_map
@@ -1358,9 +1358,9 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
         chat_model=chat_model,
     )
     main_web_chat = not agent_name and not channel_name and not cfg.get("is_subagent")
-    if main_web_chat and public_search_admitted():
+    if main_web_chat and public_search_interactive():
         raw_tools = [tool for tool in raw_tools if tool.name != "web_search"]
-        extra_tools.append(cvci_public_web_search)
+        extra_tools.append(build_public_web_search(chat_model))
     selected_child_model = cfg.get("subagent_model_name")
     if selected_child_model is not None:
         from deerflow.models.selection import authorize_selected_model, bind_selected_task_model

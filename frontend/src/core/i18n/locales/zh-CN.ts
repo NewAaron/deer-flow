@@ -524,7 +524,7 @@ export const zhCN: Translations = {
     ultraModeDescription:
       "继承自 Pro 模式，可调用子代理分工协作，适合复杂多步骤任务，能力最强",
     reasoningEffort: "推理深度",
-    webSearch: "联网搜索",
+    webSearch: "允许联网",
     webSearchUnavailable: "公网搜索未配置或暂不可用",
     reasoningEffortMinimal: "最低",
     reasoningEffortMinimalDescription: "检索 + 直接输出",

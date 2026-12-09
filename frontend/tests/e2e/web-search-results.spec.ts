@@ -1,6 +1,46 @@
 import { expect, test } from "@playwright/test";
 
-import { mockLangGraphAPI } from "./utils/mock-api";
+import { MOCK_THREAD_ID, mockLangGraphAPI } from "./utils/mock-api";
+
+test("web search is opt-in and resets when the chat reloads", async ({
+  page,
+}) => {
+  mockLangGraphAPI(page, {
+    threads: [{ thread_id: MOCK_THREAD_ID, title: "Search permissions" }],
+  });
+  await page.route("**/api/features", (route) =>
+    route.fulfill({ json: { web_search: { available: true } } }),
+  );
+  const searchPermissions: unknown[] = [];
+  await page.route("**/runs/stream", (route) => {
+    const body = route.request().postDataJSON() as {
+      context?: { allow_web_search?: unknown };
+    };
+    searchPermissions.push(body.context?.allow_web_search);
+    return route.fallback();
+  });
+
+  await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
+  const toggle = page.getByRole("button", {
+    name: "Allow web search",
+    exact: true,
+  });
+  const input = page.locator("textarea");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await input.fill("Check the latest public information");
+  await input.press("Enter");
+  await expect.poll(() => searchPermissions).toEqual([undefined]);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await input.fill("Check again with permission");
+  await input.press("Enter");
+  await expect.poll(() => searchPermissions).toEqual([undefined, true]);
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+});
 
 for (const shape of ["array", "webz", "webz-malformed"] as const) {
   test(`search source links from ${shape} results survive reload`, async ({

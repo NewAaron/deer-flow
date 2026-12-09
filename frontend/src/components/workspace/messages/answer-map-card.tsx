@@ -4,212 +4,334 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
+  fenceColor,
+  mapLayerOrder,
   mapLayers,
   mountAnswerMap,
-  worldViewport,
+  routeColor,
+  type AnswerMapHandle,
+  type MapSelection,
 } from "@/core/cvci-map/answer-map";
 import {
   CvciMapRequestError,
   fetchAnswerMap,
   type AnswerMapData,
-  type MapFeature,
-  type LngLat,
+  type MapLayerKind,
 } from "@/core/cvci-map/api";
+import { trajectoryColor } from "@/core/cvci-map/trajectory-map";
 import { useRenderActivity } from "@/core/dom/render-activity";
 import { useI18n } from "@/core/i18n/hooks";
 
-function WorldMap({
-  features,
-  select,
-}: {
-  features: MapFeature[];
-  select: (id: string) => void;
-}) {
-  const { t } = useI18n();
-  const [full, setFull] = useState(false);
-  const view = useMemo(() => worldViewport(features), [features]);
-  const project = full
-    ? ([x, y]: LngLat): LngLat => [x + 180, 90 - y]
-    : view.project;
-  const path = (line: LngLat[]) =>
-    line.map((p, i) => `${i ? "L" : "M"}${project(p).join(",")}`).join(" ");
-  const radius = (full ? 360 : view.width) / 130;
-  return (
-    <figure className="grid gap-1">
-      <svg
-        viewBox={full ? "0 0 360 180" : view.viewBox}
-        className="block w-full overflow-hidden rounded-md bg-[#e4f2fa]"
-        role="img"
-        aria-label={t.cvciMap.world}
-      >
-        {[-360, 0, 360].map((x) => (
-          <image
-            key={x}
-            x={x}
-            y={0}
-            width={360}
-            height={180}
-            href="/cvci/natural-earth-land.svg"
-          />
-        ))}
-        {features.map((f) => {
-          const g = f.geometry;
-          return (
-            <g
-              key={f.id}
-              onClick={() => select(f.id)}
-              className="cursor-pointer"
-            >
-              <title>{f.label}</title>
-              {g.type === "Point" ? (
-                <circle
-                  cx={project(g.coordinates)[0]}
-                  cy={project(g.coordinates)[1]}
-                  r={radius}
-                  fill="#b91c1c"
-                  stroke="white"
-                  strokeWidth={1.5}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ) : (
-                <path
-                  d={
-                    g.type === "LineString"
-                      ? path(g.coordinates)
-                      : g.coordinates.map((r) => path(r) + "Z").join(" ")
-                  }
-                  fill={g.type === "Polygon" ? "#2563eb" : "none"}
-                  fillOpacity={0.24}
-                  fillRule="evenodd"
-                  stroke="#1e40af"
-                  strokeWidth={3}
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              )}
-            </g>
-          );
-        })}
-      </svg>
-      <figcaption className="flex items-center justify-between gap-2">
-        <span>{t.cvciMap.world}</span>
-        <Button size="sm" variant="outline" onClick={() => setFull(!full)}>
-          {full ? t.cvciMap.detail : t.cvciMap.overview}
-        </Button>
-      </figcaption>
-    </figure>
-  );
-}
+const swatches = {
+  trajectory: {
+    className: "w-6 border-t-2 border-solid",
+    style: { borderColor: trajectoryColor },
+  },
+  route: {
+    className: "w-6 border-t-2 border-dashed",
+    style: { borderColor: routeColor },
+  },
+  fence: {
+    className: "h-3 w-4 rounded-sm border bg-emerald-500/20",
+    style: { borderColor: fenceColor },
+  },
+  point: { className: "h-2 w-2 rounded-full bg-blue-600" },
+} as const;
 
-export function AnswerMapView({ data }: { data: AnswerMapData }) {
+function AnswerMapView({
+  data,
+  config,
+}: {
+  data: AnswerMapData;
+  config: NonNullable<AnswerMapData["config"]>;
+}) {
   const { t, locale } = useI18n();
-  const [failed, setFailed] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
-  const local = useRef<HTMLDivElement>(null);
-  const layers = useMemo(() => mapLayers(data, !failed), [data, failed]);
+  const labels = t.cvciMap;
+  const { start, end } = labels;
+  const [phase, setPhase] = useState<"loading" | "ready" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const [selected, setSelected] = useState<MapSelection | null>(null);
+  const [hidden, setHidden] = useState(() => new Set<MapLayerKind>());
+  const hiddenLayers = useRef(hidden);
+  const container = useRef<HTMLDivElement>(null);
+  const handle = useRef<AnswerMapHandle>(null);
+  const layers = useMemo(() => mapLayers(data, config), [data, config]);
+  const hasLayers =
+    layers.features.length > 0 || layers.trajectories.length > 0;
+  const availableLayers = new Set<MapLayerKind>(
+    layers.features.map((feature) => feature.kind),
+  );
+  if (layers.trajectories.length) availableLayers.add("trajectory");
+  const featureOptions = layers.features.filter(
+    (feature) => !hidden.has(feature.kind),
+  );
+  const selectedFeature =
+    selected?.kind === "feature"
+      ? data.features.find((feature) => feature.id === selected.id)
+      : undefined;
+  const selectedTrack =
+    selected?.kind === "trajectory"
+      ? layers.trajectories.find((track) => track.id === selected.id)
+      : undefined;
+  const selectedIndex = selected?.kind === "trajectory" ? selected.index : null;
+  const observation =
+    selectedIndex === null
+      ? undefined
+      : selectedTrack?.view.points[selectedIndex];
+
   useEffect(() => {
-    if (!local.current || !data.config || !layers.amap.length) return;
+    if (!container.current || !hasLayers) return;
     const request = new AbortController();
-    let destroy: (() => void) | undefined;
     void mountAnswerMap(
-      local.current,
-      data.config,
-      layers.amap,
+      container.current,
+      config,
+      layers,
+      { start, end },
       setSelected,
       request.signal,
     )
-      .then((dispose) => {
-        if (request.signal.aborted) dispose();
-        else destroy = dispose;
+      .then((map) => {
+        if (request.signal.aborted) {
+          map.destroy();
+          return;
+        }
+        for (const layer of hiddenLayers.current)
+          map.setLayerVisible(layer, false);
+        handle.current = map;
+        setPhase("ready");
       })
       .catch(() => {
-        if (!request.signal.aborted) setFailed(true);
+        if (!request.signal.aborted) setPhase("failed");
       });
     return () => {
       request.abort();
-      destroy?.();
+      handle.current?.destroy();
+      handle.current = null;
     };
-  }, [data.config, layers.amap]);
-  const displayed = useMemo(
-    () => new Set([...layers.amap, ...layers.world].map((f) => f.id)),
-    [layers],
+  }, [attempt, config, end, hasLayers, layers, start]);
+
+  const dates = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: "Asia/Shanghai",
+        dateStyle: "medium",
+        timeStyle: "medium",
+        hourCycle: "h23",
+      }),
+    [locale],
   );
-  const options = data.features;
-  const chosen = options.find((f) => f.id === selected) ?? options[0];
+  const number = new Intl.NumberFormat(locale);
+
+  function toggleLayer(kind: MapLayerKind) {
+    const show = hidden.has(kind);
+    const next = new Set(hidden);
+    if (show) next.delete(kind);
+    else next.add(kind);
+    hiddenLayers.current = next;
+    setHidden(next);
+    handle.current?.setLayerVisible(kind, show);
+    if (!show && selected) {
+      const selectedKind =
+        selected.kind === "trajectory"
+          ? "trajectory"
+          : layers.features.find((feature) => feature.id === selected.id)?.kind;
+      if (selectedKind === kind) setSelected(null);
+    }
+  }
+
   return (
     <div className="grid gap-2">
-      {layers.amap.length > 0 && (
-        <div
-          ref={local}
-          role="region"
-          aria-label={t.cvciMap.answerTitle}
-          className="h-64 w-full rounded-md border sm:h-80"
-        />
-      )}
-      {layers.world.length > 0 && (
-        <WorldMap features={layers.world} select={setSelected} />
-      )}
-      {chosen && (
-        <div className="flex flex-wrap items-center gap-2 tabular-nums">
-          <select
-            className="text-foreground bg-background max-w-full rounded border p-1"
-            aria-label={t.cvciMap.answerTitle}
-            value={chosen.id}
-            onChange={(e) => setSelected(e.target.value)}
-          >
-            {options.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-          {chosen.geometry.type === "Point" && (
-            <span>
-              {chosen.geometry.coordinates.map((x) => x.toFixed(6)).join(", ")}{" "}
-              ({chosen.coordinateSystem})
-            </span>
-          )}
-          {chosen.status && (
-            <span>
-              {chosen.status === "LAST_KNOWN"
-                ? t.cvciMap.lastKnown
-                : chosen.status === "RECENT_VALID"
-                  ? t.cvciMap.recent
-                  : chosen.status}
-            </span>
-          )}
-          {!displayed.has(chosen.id) && (
-            <span role="status">{t.cvciMap.nativeOnly}</span>
-          )}
-          {chosen.eventTime && (
-            <time dateTime={chosen.eventTime}>
-              {new Intl.DateTimeFormat(locale, {
-                timeZone: "Asia/Shanghai",
-                dateStyle: "medium",
-                timeStyle: "medium",
-                hourCycle: "h23",
-              }).format(new Date(chosen.eventTime))}{" "}
-              (UTC+08:00)
-            </time>
+      {hasLayers && (
+        <div className="bg-muted relative isolate overflow-hidden rounded-md border">
+          <div
+            ref={container}
+            role="region"
+            aria-label={labels.answerTitle}
+            className="h-64 w-full sm:h-80"
+          />
+          {phase !== "ready" && (
+            <div className="bg-muted/95 absolute inset-0 z-10 grid content-center justify-items-center gap-2 px-4 text-center">
+              <p role="status">
+                {phase === "loading" ? labels.answerLoading : labels.amapFailed}
+              </p>
+              {phase === "failed" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setPhase("loading");
+                    setAttempt((value) => value + 1);
+                  }}
+                >
+                  {labels.retry}
+                </Button>
+              )}
+            </div>
           )}
         </div>
       )}
+      {phase === "ready" && (
+        <>
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label={labels.layers}
+          >
+            {mapLayerOrder
+              .filter((kind) => availableLayers.has(kind))
+              .map((kind) => (
+                <Button
+                  key={kind}
+                  size="sm"
+                  variant="outline"
+                  aria-pressed={!hidden.has(kind)}
+                  className="aria-pressed:bg-accent"
+                  onClick={() => toggleLayer(kind)}
+                >
+                  <span aria-hidden="true" {...swatches[kind]} />
+                  {labels.layerNames[kind]}
+                </Button>
+              ))}
+          </div>
+          {!hidden.has("trajectory") &&
+            layers.trajectories.map(({ id, label, data: track, view }) => (
+              <div key={id} className="grid gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-foreground">
+                    {label || track.plateNumber}
+                  </strong>
+                  <span>
+                    {labels.counts(
+                      number.format(view.points.length),
+                      number.format(track.validPointCount),
+                      number.format(track.rawPointCount),
+                      number.format(track.segmentCount),
+                    )}
+                  </span>
+                  {id !== selectedTrack?.id && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setSelected({ kind: "trajectory", id, index: 0 })
+                      }
+                    >
+                      {labels.select}
+                    </Button>
+                  )}
+                </div>
+                {(track.pointsTruncated ||
+                  view.points.length < track.validPointCount) && (
+                  <p>{labels.filtered}</p>
+                )}
+              </div>
+            ))}
+          {featureOptions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 tabular-nums">
+              <select
+                className="text-foreground bg-background max-w-full rounded border p-1"
+                aria-label={labels.selectFeature}
+                value={selectedFeature?.id ?? ""}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  setSelected(id ? { kind: "feature", id } : null);
+                }}
+              >
+                <option value="">{labels.selectFeature}</option>
+                {featureOptions.map((feature) => (
+                  <option key={feature.id} value={feature.id}>
+                    {feature.label}
+                  </option>
+                ))}
+              </select>
+              {selectedFeature?.geometry.type === "Point" && (
+                <span>
+                  {selectedFeature.geometry.coordinates
+                    .map((value) => value.toFixed(6))
+                    .join(", ")}{" "}
+                  ({selectedFeature.coordinateSystem})
+                </span>
+              )}
+              {selectedFeature?.status && (
+                <span>
+                  {selectedFeature.status === "LAST_KNOWN"
+                    ? labels.lastKnown
+                    : selectedFeature.status === "RECENT_VALID"
+                      ? labels.recent
+                      : selectedFeature.status}
+                </span>
+              )}
+              {selectedFeature?.eventTime && (
+                <time dateTime={selectedFeature.eventTime}>
+                  {dates.format(new Date(selectedFeature.eventTime))}{" "}
+                  (UTC+08:00)
+                </time>
+              )}
+            </div>
+          )}
+          {selectedTrack && selectedIndex !== null && observation && (
+            <div
+              className="flex flex-wrap items-center gap-2 tabular-nums"
+              aria-live="polite"
+            >
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={selectedIndex === 0}
+                onClick={() =>
+                  setSelected({
+                    kind: "trajectory",
+                    id: selectedTrack.id,
+                    index: selectedIndex - 1,
+                  })
+                }
+              >
+                {labels.previous}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  selectedIndex + 1 === selectedTrack.view.points.length
+                }
+                onClick={() =>
+                  setSelected({
+                    kind: "trajectory",
+                    id: selectedTrack.id,
+                    index: selectedIndex + 1,
+                  })
+                }
+              >
+                {labels.next}
+              </Button>
+              <time dateTime={observation.eventTime}>
+                {dates.format(new Date(observation.eventTime))} (UTC+08:00)
+              </time>
+              <span>
+                {labels.coordinates} {observation.longitude.toFixed(6)},{" "}
+                {observation.latitude.toFixed(6)}
+              </span>
+              {observation.speedKmh !== null && (
+                <span>
+                  {labels.speed} {number.format(observation.speedKmh)} km/h
+                </span>
+              )}
+            </div>
+          )}
+        </>
+      )}
       {layers.unavailable > 0 && (
-        <p role="status">{t.cvciMap.omitted(layers.unavailable)}</p>
+        <p role="status">{labels.omitted(layers.unavailable)}</p>
       )}
-      {!options.length && !layers.unavailable && (
-        <p role="status">{t.cvciMap.answerUnavailable}</p>
-      )}
-      {failed && (
-        <Button variant="outline" size="sm" onClick={() => setFailed(false)}>
-          {t.cvciMap.retry}
-        </Button>
+      {!hasLayers && layers.unavailable === 0 && (
+        <p role="status">{labels.answerUnavailable}</p>
       )}
     </div>
   );
 }
 
 type Result = AnswerMapData | CvciMapRequestError["kind"];
+
 function AnswerMapContent({
   threadId,
   mapId,
@@ -218,13 +340,14 @@ function AnswerMapContent({
   mapId: string;
 }) {
   const { t } = useI18n();
+  const labels = t.cvciMap;
   const [result, setResult] = useState<Result | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const request = new AbortController();
     void fetchAnswerMap(threadId, mapId, request.signal)
-      .then((d) => {
-        if (!request.signal.aborted) setResult(d);
+      .then((data) => {
+        if (!request.signal.aborted) setResult(data);
       })
       .catch((error: unknown) => {
         if (!request.signal.aborted)
@@ -234,25 +357,31 @@ function AnswerMapContent({
       });
     return () => request.abort();
   }, [threadId, mapId, attempt]);
-  if (result && typeof result === "object")
-    return <AnswerMapView data={result} />;
-  const labels = t.cvciMap;
+
+  if (result && typeof result === "object" && result.config) {
+    return <AnswerMapView data={result} config={result.config} />;
+  }
+  const missingConfig = result !== null && typeof result === "object";
+  const message =
+    result === null
+      ? labels.answerLoading
+      : result === "denied"
+        ? labels.answerDenied
+        : result === "changed"
+          ? labels.answerChanged
+          : missingConfig
+            ? labels.amapUnavailable
+            : labels.answerUnavailable;
   return (
-    <div role="status">
-      {result === null
-        ? labels.answerLoading
-        : result === "denied"
-          ? labels.answerDenied
-          : result === "changed"
-            ? labels.answerChanged
-            : labels.answerUnavailable}
-      {(result === "retry" || result === "unavailable") && (
+    <div className="flex items-center gap-3">
+      <p role="status">{message}</p>
+      {(missingConfig || result === "retry" || result === "unavailable") && (
         <Button
           size="sm"
           variant="outline"
           onClick={() => {
             setResult(null);
-            setAttempt((a) => a + 1);
+            setAttempt((value) => value + 1);
           }}
         >
           {labels.retry}

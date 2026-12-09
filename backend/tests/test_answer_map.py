@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.gateway.routers import answer_map
 from deerflow.agents.answer_map import ARCHIVE, CANDIDATES, POSITION, TRAJECTORY, candidates, finalize, text_points
-from deerflow.agents.cvci_maps import CVCI_MAPS_CHANNEL
+from deerflow.agents.cvci_maps import CVCI_MAP_READ_TOOL, CVCI_MAPS_CHANNEL
 from deerflow.runtime.serialization import serialize
 
 ID = "b65d25d7-62cf-4269-b8e9-c0e045a10978"
@@ -210,3 +210,56 @@ def test_trajectory_does_not_expand_statistics_or_emit_beside_manual_v1():
     assert e["sources"][0]["pointLimit"] == 3
     msg = ToolMessage("已展示", tool_call_id="manual", additional_kwargs={"cvci_map": {"version": 1, "mapId": ID}})
     assert finalize(state("测试车的轨迹", src, others=[msg]), "test-chat") is None
+
+
+@pytest.mark.asyncio
+async def test_requested_layers_share_one_map_and_keep_full_trajectory_observations(monkeypatch):
+    start = "2026-11-22T11:30:00Z"
+    other_time = "2026-11-22T11:31:00Z"
+    points = [
+        {"longitude": 120.0, "latitude": 30.0, "eventTime": start, "speedKmh": 4.5, "startsSegment": True},
+        {"longitude": 120.1, "latitude": 30.1, "eventTime": other_time, "speedKmh": None, "startsSegment": True},
+    ]
+    trajectory = {**position(), "state": "READY", "from": start, "until": TIME, "returnedPointCount": 1, "points": points[:1]}
+    shapes = {
+        "ROUTE": ("获准甲线", "basic", {**G, "type": "LineString", "coordinates": [[120, 30], [120.1, 30.1]]}),
+        "SITE": ("甲工地", "spatial", {**G, "type": "Polygon", "coordinates": [[[120, 30], [120.1, 30], [120, 30.1], [120, 30]]]}),
+        "CHECKPOINT": ("甲卡口", "basic", G),
+    }
+    sources = candidates(TRAJECTORY, payload(trajectory))
+    for (kind, (name, section, shape)), trace in zip(shapes.items(), (ID, TRACE, "46c3f3d4-4742-4f5d-8e6e-ed82457712aa"), strict=True):
+        subject = {"kind": kind, "id": ID}
+        fields = [{"key": "name", "value": name}, {"key": "geometry", "value": shape}]
+        sections = [{"key": section, "fields": fields}] if section == "basic" else [{"key": "basic", "fields": fields[:1]}, {"key": section, "fields": fields[1:]}]
+        sources.extend(candidates(ARCHIVE, {**payload({"subject": subject, "sections": sections}), "traceId": trace}))
+
+    body = "已查询测试车的轨迹、获准甲线、甲工地围栏和甲卡口。"
+    question = "请在高德地图叠加完整行车轨迹、核准路线、围栏和卡口。"
+    mid, record, message = envelope(state(body, sources, question))
+    assert len(record["sources"]) == 4
+    assert all("pointLimit" not in s for s in record["sources"])
+    _, sampled, _ = envelope(state(body, sources, question.replace("完整", "") + "轨迹使用已返回的点。"))
+    assert sampled["sources"][0]["pointLimit"] == 1
+
+    async def read(_, tool, args):
+        if tool == CVCI_MAP_READ_TOOL:
+            assert "pointLimit" not in args
+            data = {**trajectory, "coordinateSystem": "WGS84", "rawPointCount": 2, "validPointCount": 2, "segmentCount": 2, "pointsTruncated": False, "points": points}
+        else:
+            subject = args["subject"]
+            name, _, geometry = shapes[subject["kind"]]
+            data = {"subject": subject, "name": name, "values": {"geometry": geometry}}
+        return {"structuredContent": payload(data)}
+
+    @contextmanager
+    def scoped(*_):
+        yield AsyncMock(call=read)
+
+    monkeypatch.setattr(answer_map, "answer_map_reader_scope", scoped)
+    response = await answer_map.answer_map_response(None, "test-owner", "test-chat", mid, record, [message])
+    data = json.loads(response.body)
+    assert {feature["kind"] for feature in data["features"]} == {"route", "fence", "point"}
+    assert data["omittedCount"] == 0
+    (track,) = data["trajectories"]
+    assert track["data"]["points"] == points
+    assert "evidenceDigest" not in track["data"] and "config" not in track["data"]

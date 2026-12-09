@@ -1,7 +1,7 @@
 import type { Message } from "@langchain/langgraph-sdk";
 import { describe, expect, it } from "@rstest/core";
 
-import { mapLayers, worldViewport } from "@/core/cvci-map/answer-map";
+import { mapLayers } from "@/core/cvci-map/answer-map";
 import type { AnswerMapData, LngLat, MapFeature } from "@/core/cvci-map/api";
 import {
   getBranchableAssistantGroupIds,
@@ -78,16 +78,17 @@ describe("answer maps", () => {
         omittedCount: 0,
         features: [hangzhou, london, point("native", [116.4, 39.9], "GCJ02")],
       },
-      true,
+      config,
     );
-    expect(layers.amap.map((f) => f.id)).toEqual(["hangzhou", "native"]);
-    const local = layers.amap[0]!.geometry.coordinates as LngLat;
+    expect(layers.features.map((f) => f.id)).toEqual(["hangzhou", "native"]);
+    expect(layers.features[0]!.kind).toBe("point");
+    const local = layers.features[0]!.geometry.coordinates as LngLat;
     expect(local[0]).toBeCloseTo(120.1598, 3);
     expect(local[1]).toBeCloseTo(30.2718, 3);
-    expect(layers.amap[1]!.geometry.coordinates).toEqual([116.4, 39.9]);
-    expect(layers.world).toEqual([london]);
+    expect(layers.features[1]!.geometry.coordinates).toEqual([116.4, 39.9]);
+    expect(layers.unavailable).toBe(1);
   });
-  it("keeps a crossing route and its complete polygon together on WGS84 and counts unsupported native data", () => {
+  it("omits a route and fence crossing the validated WGS84 boundary without drawing partial shapes", () => {
     const route: MapFeature = {
       ...london,
       id: "route",
@@ -117,30 +118,13 @@ describe("answer maps", () => {
     const layers = mapLayers(
       {
         schemaVersion: 2,
-        config: null,
+        config,
         omittedCount: 1,
-        features: [
-          route,
-          area,
-          point("unknown conversion", [116.4, 39.9], "GCJ02"),
-        ],
+        features: [route, area, point("native", [116.4, 39.9], "GCJ02")],
       },
-      false,
+      config,
     );
-    expect(layers.world).toEqual([route, area]);
-    expect(layers.unavailable).toBe(2);
-  });
-  it("plots London and Hangzhou at their geographic positions and fits across the antimeridian", () => {
-    const view = worldViewport([hangzhou, london]);
-    expect(view.project([-0.1278, 51.5074])[0]).toBeCloseTo(179.8722, 5);
-    expect(view.project([120.1551, 30.2741])[1]).toBeCloseTo(59.7259, 5);
-    const pacific = worldViewport([
-      point("east", [179, 0]),
-      point("west", [-179, 1]),
-    ]);
-    expect(
-      Math.abs(pacific.project([179, 0])[0] - pacific.project([-179, 1])[0]),
-    ).toBe(2);
-    expect(pacific.width).toBeLessThan(50);
+    expect(layers.features.map((feature) => feature.id)).toEqual(["native"]);
+    expect(layers.unavailable).toBe(3);
   });
 });

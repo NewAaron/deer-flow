@@ -1338,10 +1338,12 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
     channel_name = cfg.get("channel_name")
     is_webhook_channel = channel_name in _WEBHOOK_CHANNELS
     extra_tools = [update_agent] if agent_name and not is_webhook_channel else []
-    from deerflow.agents.cvci_maps import cvci_maps_enabled
+    from deerflow.agents.cvci_maps import AMAP_DISPLAY_NOTICE, answer_maps_enabled, cvci_maps_enabled
     from deerflow.tools.cvci_web_search import cvci_public_web_search, public_search_admitted, public_search_input_notice
 
-    if cvci_maps_enabled() and interaction_policy.allows_clarification and not channel_name and not cfg.get("is_subagent"):
+    web_map_chat = interaction_policy.allows_clarification and not channel_name and not cfg.get("is_subagent")
+    trajectory_maps = cvci_maps_enabled()
+    if web_map_chat and trajectory_maps:
         from deerflow.tools.builtins.cvci_trajectory_map import cvci_present_trajectory_map
 
         extra_tools.append(cvci_present_trajectory_map)
@@ -1436,6 +1438,8 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
     )
     if main_web_chat and (search_notice := public_search_input_notice()):
         system_prompt = f"{system_prompt}\n\n{search_notice}"
+    if web_map_chat and (trajectory_maps or answer_maps_enabled()):
+        system_prompt = f"{system_prompt}\n\n{AMAP_DISPLAY_NOTICE}"
     bound_middlewares = normalize_middleware_state_schemas(middlewares, mode)
     verify_declared_tool_view(bound_middlewares, authorized_names=declared_authorized)
     graph = create_agent(

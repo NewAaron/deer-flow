@@ -15,6 +15,14 @@ CVCI_MAPS_CHANNEL = "cvci_maps"
 CVCI_MAP_SOURCES_CHANNEL = "cvci_map_sources"
 CVCI_MAP_PRIVATE_CHANNELS = frozenset({CVCI_MAPS_CHANNEL, CVCI_MAP_SOURCES_CHANNEL, "cvci_answer_map_sources"})
 
+AMAP_DISPLAY_NOTICE = (
+    "聊天地图展示一律使用内嵌的高德地图卡片。需要展示地图、轨迹、路线、围栏或点位时，使用当前会话可用的地图能力。"
+    "禁止把地图做成 HTML、图片、附件、外部链接、图表或通过其他底图展示，也不要调用 chart-visualization 的 map 生成器。"
+    "仅在明确请求单独展示车辆轨迹时使用 cvci_present_trajectory_map。叠加多个图层时，在本轮读取经过授权的每个对象。"
+    "最终答复写明地图涉及的实际对象名称和类型，交由高德地图卡片叠加显示。公开点位注明来源和明确的坐标系。"
+    "高德地图不可用、缺少数据或坐标系未确认时，直接说明相应原因。"
+)
+
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 
 

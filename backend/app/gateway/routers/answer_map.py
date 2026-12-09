@@ -44,25 +44,13 @@ def _feature(s, g, crs, **attrs):
 
 
 async def _resolve(reader, s):
-    from app.gateway.routers.cvci_maps import _map_error, _MapQuery, _trajectory_response
+    from app.gateway.routers.cvci_maps import _map_error, _MapQuery, _validated_trajectory
 
     if s["tool"] == TRAJECTORY:
         q = _MapQuery.model_validate({**s, "evidenceDigest": s["digest"]})
         raw = await reader.call(CVCI_SERVER, CVCI_MAP_READ_TOOL, q.model_dump(by_alias=True, exclude_none=True))
-        # Reuse v1 consistency checks, including raw prefix, time and evidence-change handling.
-        import json
-
-        data = json.loads(_trajectory_response(raw, q, "").body)
-        parts = []
-        segment = []
-        for point in data["points"]:
-            if point["startsSegment"] and segment:
-                parts.append(segment)
-                segment = []
-            segment.append([point["longitude"], point["latitude"]])
-        if segment:
-            parts.append(segment)
-        return [dict(_feature(s, {"type": "Point" if len(p) == 1 else "LineString", "coordinates": p[0] if len(p) == 1 else p}, "WGS84"), id=f"{s['id']}-{i}") for i, p in enumerate(parts)]
+        trajectory = _validated_trajectory(raw, q)
+        return [{"id": s["id"], "label": s["label"], "data": {"schemaVersion": 1, **trajectory.model_dump(by_alias=True)}}]
     if s["tool"] == POSITION:
         tool, args = POSITION, {"vehicleId": s["vehicleId"], "at": s["queryAt"]}
     elif s["tool"] == ARCHIVE:
@@ -89,13 +77,14 @@ async def _resolve(reader, s):
             or data.get("state") not in ("RECENT_VALID", "LAST_KNOWN")
         ):
             raise _map_error(409, "cvci_map_evidence_changed", "Position changed.")
-        return [_feature(s, {"type": "Point", "coordinates": coords}, "WGS84", eventTime=p["eventTime"], status=data["state"])]
+        return [_feature(s, {"type": "Point", "coordinates": coords}, "WGS84", kind="point", eventTime=p["eventTime"], status=data["state"])]
     shape = geometry(s["field"], data.get("values", {}))
     if not shape or data.get("subject") != s["subject"] or digest([data.get("name", "")[:128], *shape]) != s["digest"]:
         raise _map_error(409, "cvci_map_evidence_changed", "Archive geometry changed.")
     g, crs = shape
-    caption = {"geometry": "正式位置", "rawFenceCoordinates": "原始围栏", "location": "资料点", "parkingLocation": "停车场资料点"}[s["field"]]
-    return [{**_feature(s, g, crs), "label": f"{s['label']} · {caption}"}]
+    kind = {"Point": "point", "LineString": "route", "Polygon": "fence"}[g["type"]]
+    caption = {"geometry": {"point": "正式位置", "route": "路线", "fence": "围栏"}[kind], "rawFenceCoordinates": "原始围栏", "location": "资料点", "parkingLocation": "停车场资料点"}[s["field"]]
+    return [{**_feature(s, g, crs, kind=kind), "label": f"{s['label']} · {caption}"}]
 
 
 async def answer_map_response(request, owner, thread, map_id, entry, messages):
@@ -122,6 +111,7 @@ async def answer_map_response(request, owner, thread, map_id, entry, messages):
         if not names or checked[names]:
             public.append({k: v for k, v in f.items() if k != "_attachments"})
     features = list(public)
+    trajectories = []
     omitted = entry["omitted"] + len(entry["public"]) - len(features)
     errors = []
     if entry["sources"]:
@@ -141,15 +131,18 @@ async def answer_map_response(request, owner, thread, map_id, entry, messages):
                 except (KeyError, TypeError, ValueError):
                     return 502, []
 
-        for code, fs in await asyncio.gather(*(one(s) for s in entry["sources"])):
+        results = await asyncio.gather(*(one(s) for s in entry["sources"]))
+        for source, (code, items) in zip(entry["sources"], results, strict=True):
             if code != 200:
                 errors.append(code)
                 omitted += 1
+            elif source["tool"] == TRAJECTORY:
+                trajectories.extend(items)
             else:
-                features.extend(fs)
-    if errors and not features:
+                features.extend(items)
+    if errors and not (features or trajectories):
         code = 403 if 403 in errors else 409 if 409 in errors else 502
         raise _map_error(code, "cvci_map_unavailable", "Map data is no longer available.")
     key = await asyncio.to_thread(_browser_key)
     config = {"available": True, "provider": "AMAP", "browserKey": key, "securityProxyPath": "/_AMapService", "validatedBounds": [118, 27, 123, 31.5]} if key else None
-    return JSONResponse({"schemaVersion": 2, "features": features, "omittedCount": omitted, "config": config}, headers=_NO_STORE)
+    return JSONResponse({"schemaVersion": 2, "features": features, "trajectories": trajectories, "omittedCount": omitted, "config": config}, headers=_NO_STORE)

@@ -39,41 +39,55 @@ const geometry = z.discriminatedUnion("type", [
     coordinates: z.array(z.array(lngLat).min(4)).min(1),
   }),
 ]);
+const trajectoryData = z.object({
+  schemaVersion: z.literal(1),
+  plateNumber: z.string().max(128),
+  from: time,
+  until: time,
+  queryAt: time,
+  coordinateSystem: z.literal("WGS84"),
+  rawPointCount: count,
+  validPointCount: count,
+  segmentCount: count,
+  pointsTruncated: z.boolean(),
+  points: z.array(point).max(20_000),
+});
+const hasOrderedTimeRange = (data: { from: string; until: string }) =>
+  Date.parse(data.from) <= Date.parse(data.until);
+const layerKind = z.enum(["trajectory", "route", "fence", "point"]);
 const answerMapData = z.object({
   schemaVersion: z.literal(2),
   features: z.array(
     z.object({
       id: z.string().min(1),
       label: z.string(),
+      kind: layerKind.optional(),
       coordinateSystem: z.enum(["WGS84", "GCJ02"]),
       geometry,
       eventTime: time.nullish(),
       status: z.string().nullish(),
     }),
   ),
+  trajectories: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        label: z.string(),
+        data: trajectoryData.refine(hasOrderedTimeRange),
+      }),
+    )
+    .optional(),
   omittedCount: count,
   config: mapConfig.nullable(),
 });
 export type AnswerMapData = z.infer<typeof answerMapData>;
+export type MapLayerKind = z.infer<typeof layerKind>;
 export type MapFeature = AnswerMapData["features"][number];
 export type LngLat = z.infer<typeof lngLat>;
 
-const mapData = z
-  .object({
-    schemaVersion: z.literal(1),
-    plateNumber: z.string().max(128),
-    from: time,
-    until: time,
-    queryAt: time,
-    coordinateSystem: z.literal("WGS84"),
-    rawPointCount: count,
-    validPointCount: count,
-    segmentCount: count,
-    pointsTruncated: z.boolean(),
-    points: z.array(point).max(20_000),
-    config: mapConfig,
-  })
-  .refine((data) => Date.parse(data.from) <= Date.parse(data.until));
+const mapData = trajectoryData
+  .extend({ config: mapConfig })
+  .refine(hasOrderedTimeRange);
 
 export type CvciMapData = z.infer<typeof mapData>;
 export type CvciMapPoint = z.infer<typeof point>;

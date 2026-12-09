@@ -5,25 +5,32 @@ from typing import Literal
 from uuid import uuid4
 
 from langchain.tools import tool
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.types import Command
 
-from deerflow.agents.cvci_maps import CVCI_MAP_MARKER, CVCI_MAP_SOURCES_CHANNEL, CVCI_MAPS_CHANNEL, cvci_maps_enabled
+from deerflow.agents.answer_map import requests_layered_trajectory
+from deerflow.agents.cvci_maps import CVCI_MAP_MARKER, CVCI_MAP_SOURCES_CHANNEL, CVCI_MAPS_CHANNEL, answer_maps_enabled, cvci_maps_enabled
 from deerflow.mcp.trusted_auth import has_cvci_ticket_provider
 from deerflow.tools.types import Runtime
+from deerflow.utils.llm_text import extract_response_text
 
 
 @tool
 def cvci_present_trajectory_map(runtime: Runtime, mode: Literal["returned", "complete"] = "returned", source_id: str | None = None) -> str | Command:
-    """Show a CVCI trajectory in the current chat when the user asks for a map.
+    """Show only a CVCI trajectory in the current chat when the user asks for a trajectory map.
 
     Use returned for "these points" and complete when the user explicitly wants the full trajectory.
     Use the latest matching CVCI trajectory query, or pass a source_id from a tool result after resolving ambiguity.
     If the tool asks for a trajectory query, first call the CVCI trajectory tool using the confirmed vehicle and time range.
+    For requests to overlay other layers, query their data in the same turn and let the answer map display them together.
     """
     thread_id = runtime.config.get("configurable", {}).get("thread_id")
     if not cvci_maps_enabled() or not has_cvci_ticket_provider() or not thread_id or not runtime.tool_call_id:
         return "地图需要当前 CVCI 登录会话。"
+    if answer_maps_enabled():
+        turn = next((m for m in reversed(runtime.state.get("messages", [])) if isinstance(m, HumanMessage) and not m.additional_kwargs.get("hide_from_ui")), None)
+        if turn and requests_layered_trajectory(extract_response_text(turn.content)):
+            return "叠加请求由回答中的高德地图统一展示。请在本轮查询所需图层，最终答复列明已查询的车辆、路线、围栏或点位名称。"
     sources = {key: value for key, value in runtime.state.get(CVCI_MAP_SOURCES_CHANNEL, {}).items() if value["threadId"] == thread_id}
     if not sources:
         return "该聊天还没有可引用的 CVCI 轨迹结果。请先查询已确认车辆和时段的轨迹。"

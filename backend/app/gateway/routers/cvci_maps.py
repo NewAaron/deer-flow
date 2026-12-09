@@ -94,7 +94,7 @@ def _browser_key() -> str | None:
     return value.strip().decode("ascii")
 
 
-def _trajectory_response(result: Mapping[str, Any], query: _MapQuery, browser_key: str) -> JSONResponse:
+def _validated_trajectory(result: Mapping[str, Any], query: _MapQuery) -> _Trajectory:
     payload = result.get("structuredContent")
     if not isinstance(payload, Mapping) or type(payload.get("schemaVersion")) is not int or payload["schemaVersion"] != 1:
         raise _bad_trajectory()
@@ -121,6 +121,11 @@ def _trajectory_response(result: Mapping[str, Any], query: _MapQuery, browser_ke
         or (not trajectory.pointsTruncated and len(trajectory.points) != trajectory.validPointCount)
     ):
         raise _bad_trajectory()
+    return trajectory
+
+
+def _trajectory_response(result: Mapping[str, Any], query: _MapQuery, browser_key: str) -> JSONResponse:
+    trajectory = _validated_trajectory(result, query)
     return JSONResponse(
         {
             "schemaVersion": 1,

@@ -32,6 +32,16 @@ ZH_DIR = re.compile(rf"(东经|西经|北纬|南纬){SEP}({NUM})\s*°?")
 DATE_SYS = re.compile(r"(?<![a-z0-9])(WGS\s*[- ]?84|GCJ\s*[- ]?0?2)(?![a-z0-9])", re.I)
 TABLE_AXIS_PREFIX = rf"(?:(?:原值|原始)\s*|{DATE_SYS.pattern}\s*)?"
 LOCATION = re.compile(r"位置|坐标|经纬|地图|定位|轨迹|路线|围栏|在哪|哪里|location|coordinate|trajectory|polygon|route", re.I)
+MAP_REQUEST = re.compile(r"地图|高德|上图|叠加|叠图|同图|同一张图|标在|标到|标出来|绘制|可视化|(?:一起|同时)(?:展示|显示)|\bmap\b", re.I)
+TRACK = re.compile(r"轨迹|\b(?:trajectory|gps track)\b", re.I)
+OTHER_MAP_LAYER = re.compile(r"路线|线路|围栏|边界|多边形|卡口|出入口|位置点|坐标点|标记点|[和与及、]点位|\b(?:route|fence|boundary|polygon|checkpoint|marker|point of interest)\b", re.I)
+FULL_TRACK = re.compile(r"完整轨迹|完整行车轨迹|全量轨迹|全部点|全程轨迹|\bfull (?:trajectory|track)\b", re.I)
+TRACK_SAMPLE = re.compile(r"采样|抽样|这些点|这几个点|已返回|前\s*\d+\s*个?点|最多\s*\d+\s*个?点|\bsample[ds]?\b", re.I)
+
+
+def requests_layered_trajectory(question: str) -> bool:
+    """Keep compound requests on the answer map instead of the trajectory-only card."""
+    return bool(MAP_REQUEST.search(question) and TRACK.search(question) and OTHER_MAP_LAYER.search(question))
 
 
 def digest(value):
@@ -308,10 +318,14 @@ def finalize(state, thread):
     body = strip_think_blocks(extract_response_text(answer.content))
     if not body.strip():
         return None
-    points = text_points(body, datum(extract_response_text(turn.content)))
+    question = strip_think_blocks(extract_response_text(turn.content))
+    requested_map = bool(MAP_REQUEST.search(question))
+    track_requested = requested_map and bool(TRACK.search(question))
+    points = text_points(body, datum(question))
     keys = {key for p, _, _ in points for key in point_keys(p)}
     sources = list(state.get(CANDIDATES, {}).values())
     active = [s for s in sources if s.get("threadId") == thread and s.get("turnId") == turn.id]
+    trajectory_count = sum(s["tool"] == TRAJECTORY for s in active)
 
     # Do not reinterpret protected coordinates copied from this or an earlier tool as public text.
     def business(m):
@@ -335,9 +349,11 @@ def finalize(state, thread):
         matched = bool(keys.intersection(s["keys"]))
         mentioned = bool(name and name.casefold() in body.casefold())
         if s["tool"] == TRAJECTORY:
-            matched = bool(LOCATION.search(body) and ("轨迹" in body or "trajectory" in body.lower()) and (mentioned or len(active) == 1))
+            matched = bool((track_requested or (LOCATION.search(body) and TRACK.search(body))) and (mentioned or trajectory_count == 1))
         elif s.get("shape") in ("LineString", "Polygon"):
-            matched = mentioned and bool(re.search("围栏|线路|路线|边界|多边形|polygon|route", body, re.I))
+            matched = mentioned and (requested_map or bool(OTHER_MAP_LAYER.search(body)))
+        elif requested_map and mentioned:
+            matched = True
         if matched and not mentioned and s["keys"]:
             # Coincident or rounded points can belong to different named entities.
             peers = [o for o in active if o["id"] != s["id"] and keys.intersection(s["keys"]).intersection(o["keys"]) and o["label"] != name]
@@ -350,7 +366,13 @@ def finalize(state, thread):
     attachments = attachment_points(messages)
     current_files = [f.get("filename") for f in (turn.additional_kwargs.get("files") or []) if isinstance(f, dict) and isinstance(f.get("filename"), str)]
     chosen = list({digest({k: v for k, v in s.items() if k != "id"}): s for s in chosen}.values())
-    demonstrated = {tuple(p) for p, crs, _ in text_points(extract_response_text(turn.content)) if crs}
+    layered = requests_layered_trajectory(question) or any(s["tool"] != TRAJECTORY for s in chosen)
+    if requested_map and (FULL_TRACK.search(question) or (layered and not TRACK_SAMPLE.search(question))):
+        for s in chosen:
+            if s["tool"] == TRAJECTORY:
+                # The map reader can retrieve full observations without widening the model-visible query.
+                s.pop("pointLimit", None)
+    demonstrated = {tuple(p) for p, crs, _ in text_points(question) if crs}
     protected_keys = {k for s in sources for k in s["keys"]}
     for p, crs, name in points:
         pk = point_keys(p)

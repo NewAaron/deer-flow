@@ -964,19 +964,25 @@ export const enUS: Translations = {
 
   // Scheduled tasks
   cvciMap: {
-    answerTitle: "Locations in this answer",
-    answerLoading: "Loading location map…",
+    answerTitle: "AMap",
+    answerLoading: "Loading AMap…",
     answerUnavailable: "This location map is unavailable.",
     answerDenied: "You do not have access to this map.",
     answerChanged: "The original locations changed. Run the query again.",
-    overview: "View world",
-    detail: "Fit locations",
-    world: "Geographic overview · Natural Earth",
+    amapUnavailable: "AMap configuration is unavailable.",
+    amapFailed: "AMap could not load. Try again.",
+    layers: "Map layers",
+    layerNames: {
+      trajectory: "Vehicle trajectory",
+      route: "Route",
+      fence: "Geofence",
+      point: "Locations",
+    },
+    selectFeature: "Select a map feature",
     lastKnown: "Last known location",
     recent: "Recent valid observation",
-    omitted: (n) => `${n} additional location(s) could not be displayed.`,
-    nativeOnly:
-      "This GCJ02 location needs the AMap basemap. The global overview cannot reliably transform these coordinates.",
+    omitted: (n) =>
+      `${n} map feature(s) could not be shown in AMap because data is unavailable or the coordinates cannot be reliably transformed.`,
     title: "Vehicle trajectory map",
     loading: "Loading trajectory map…",
     counts: (shown, valid, total, segments) =>

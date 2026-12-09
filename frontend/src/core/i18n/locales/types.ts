@@ -744,13 +744,19 @@ export interface Translations {
     answerUnavailable: string;
     answerDenied: string;
     answerChanged: string;
-    overview: string;
-    detail: string;
-    world: string;
+    amapUnavailable: string;
+    amapFailed: string;
+    layers: string;
+    layerNames: {
+      trajectory: string;
+      route: string;
+      fence: string;
+      point: string;
+    };
+    selectFeature: string;
     lastKnown: string;
     recent: string;
     omitted: (n: number) => string;
-    nativeOnly: string;
     title: string;
     loading: string;
     counts: (

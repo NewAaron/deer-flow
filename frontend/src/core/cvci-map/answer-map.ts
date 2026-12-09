@@ -1,196 +1,218 @@
 import { createAmapRuntime } from "../../../vendor/cvci-map/amap-loader.js";
-import {
-  toBusiness,
-  toDisplay,
-  VALIDATED_ENVELOPE,
-} from "../../../vendor/cvci-map/coordinates.js";
+import { fitDisplayView } from "../../../vendor/cvci-map/amap-view.js";
+import { toDisplay } from "../../../vendor/cvci-map/coordinates.js";
 
-import type { AnswerMapData, LngLat, MapFeature } from "./api";
+import type { AnswerMapData, LngLat, MapFeature, MapLayerKind } from "./api";
+import {
+  addTrajectoryOverlays,
+  prepareTrajectoryView,
+  trajectoryColor,
+  waitForAmap,
+  type AmapOverlay,
+  type TrajectorySdk,
+} from "./trajectory-map";
 
 type Geometry = MapFeature["geometry"];
-export function vertices(g: Geometry): LngLat[] {
-  switch (g.type) {
+type PreparedFeature = MapFeature & { kind: MapLayerKind };
+type Trajectory = NonNullable<AnswerMapData["trajectories"]>[number];
+type PreparedTrajectory = Trajectory & {
+  view: ReturnType<typeof prepareTrajectoryView>;
+};
+
+export const mapLayerOrder = ["trajectory", "route", "fence", "point"] as const;
+export const routeColor = "#7e22ce";
+export const fenceColor = "#047857";
+
+function vertices(geometry: Geometry): LngLat[] {
+  switch (geometry.type) {
     case "Point":
-      return [g.coordinates];
+      return [geometry.coordinates];
     case "LineString":
-      return g.coordinates;
+      return geometry.coordinates;
     case "Polygon":
-      return g.coordinates.flat();
+      return geometry.coordinates.flat();
   }
 }
 
-export function mapGeometry(
-  g: Geometry,
-  convert: (point: LngLat) => LngLat,
-): Geometry {
-  switch (g.type) {
+function projectGeometry(geometry: Geometry): Geometry {
+  switch (geometry.type) {
     case "Point":
-      return { type: "Point", coordinates: convert(g.coordinates) };
+      return { type: "Point", coordinates: toDisplay(geometry.coordinates) };
     case "LineString":
-      return { type: "LineString", coordinates: g.coordinates.map(convert) };
+      return {
+        type: "LineString",
+        coordinates: geometry.coordinates.map(toDisplay),
+      };
     case "Polygon":
       return {
         type: "Polygon",
-        coordinates: g.coordinates.map((ring) => ring.map(convert)),
+        coordinates: geometry.coordinates.map((ring) => ring.map(toDisplay)),
       };
   }
 }
 
-export function mapLayers(data: AnswerMapData, useAmap: boolean) {
-  const amap: MapFeature[] = [],
-    world: MapFeature[] = [];
+const kindsByGeometry = {
+  Point: "point",
+  LineString: "route",
+  Polygon: "fence",
+} as const;
+
+export function mapLayers(
+  data: AnswerMapData,
+  config: NonNullable<AnswerMapData["config"]>,
+) {
+  const features: PreparedFeature[] = [];
+  const trajectories: PreparedTrajectory[] = [];
   let unavailable = data.omittedCount;
-  const [w, s, e, n] = VALIDATED_ENVELOPE;
-  for (const f of data.features) {
-    const regional = vertices(f.geometry).every(
-      ([x, y]) => x >= w && x <= e && y >= s && y <= n,
-    );
+  const [west, south, east, north] = config.validatedBounds;
+  for (const feature of data.features) {
     if (
-      useAmap &&
-      data.config &&
-      (f.coordinateSystem === "GCJ02" || regional)
+      feature.coordinateSystem === "WGS84" &&
+      !vertices(feature.geometry).every(
+        ([x, y]) => x >= west && x <= east && y >= south && y <= north,
+      )
     ) {
-      amap.push(
-        f.coordinateSystem === "GCJ02"
-          ? f
-          : { ...f, geometry: mapGeometry(f.geometry, toDisplay) },
-      );
-    } else if (f.coordinateSystem === "WGS84") {
-      world.push(f);
-    } else {
-      // The inverse transform validates its own WGS84 result. Outside its
-      // supported area showing the original GCJ02 values on WGS84 is incorrect.
-      try {
-        world.push({
-          ...f,
-          geometry: mapGeometry(f.geometry, toBusiness),
-          coordinateSystem: "WGS84",
-        });
-      } catch {
-        unavailable++;
-      }
+      unavailable++;
+      continue;
     }
+    features.push({
+      ...feature,
+      kind: feature.kind ?? kindsByGeometry[feature.geometry.type],
+      geometry:
+        feature.coordinateSystem === "GCJ02"
+          ? feature.geometry
+          : projectGeometry(feature.geometry),
+    });
   }
-  return { amap, world, unavailable };
+  for (const trajectory of data.trajectories ?? []) {
+    const view = prepareTrajectoryView({
+      config,
+      points: trajectory.data.points,
+    });
+    if (view.points.length) trajectories.push({ ...trajectory, view });
+    else unavailable++;
+  }
+  return { features, trajectories, unavailable };
 }
 
-export function worldViewport(features: MapFeature[]) {
-  const points = features.flatMap((f) => vertices(f.geometry));
-  const xs = points.map((p) => (p[0] + 360) % 360).sort((a, b) => a - b);
-  let start = 0,
-    gap = -1,
-    ymin = 90,
-    ymax = -90;
-  for (let i = 0; i < xs.length; i++) {
-    const x = xs[i]!,
-      next = xs[(i + 1) % xs.length]! + (i === xs.length - 1 ? 360 : 0);
-    if (next - x > gap) {
-      gap = next - x;
-      start = next % 360;
-    }
-  }
-  const extent = 360 - gap;
-  const center = ((start + extent / 2 + 180) % 360) - 180;
-  for (const [, lat] of points) {
-    ymin = Math.min(ymin, lat);
-    ymax = Math.max(ymax, lat);
-  }
-  const width = Math.min(360, Math.max(45, extent * 1.2, (ymax - ymin) * 2.4));
-  const height = width / 2;
-  const cy = Math.min(
-    180 - height / 2,
-    Math.max(height / 2, 90 - (ymin + ymax) / 2),
-  );
-  const project = ([x, y]: LngLat): LngLat => [
-    center + 180 + ((x - center + 540) % 360) - 180,
-    90 - y,
-  ];
-  return {
-    project,
-    width,
-    viewBox: `${center + 180 - width / 2} ${cy - height / 2} ${width} ${height}`,
-  };
-}
+export type MapSelection =
+  | { kind: "feature"; id: string }
+  | { kind: "trajectory"; id: string; index: number };
 
-type Overlay = { on(type: "click", listener: () => void): void };
-type MapInstance = {
-  on(type: "complete" | "error", listener: () => void): void;
-  off(type: "complete" | "error", listener: () => void): void;
-  setFitView(
-    overlays: Overlay[],
-    immediately: boolean,
-    padding: number[],
-    maxZoom: number,
-  ): void;
+export interface AnswerMapHandle {
+  setLayerVisible(layer: MapLayerKind, visible: boolean): void;
   destroy(): void;
+}
+
+type AnswerMapSdk = TrajectorySdk & {
+  Polygon: new (options: Record<string, unknown>) => AmapOverlay & {
+    on(type: "click", listener: () => void): void;
+  };
 };
-type SDK = {
-  Map: new (el: HTMLElement, config: object) => MapInstance;
-} & Record<"Marker" | "Polyline" | "Polygon", new (options: object) => Overlay>;
 
 export async function mountAnswerMap(
   el: HTMLElement,
   config: NonNullable<AnswerMapData["config"]>,
-  features: MapFeature[],
-  select: (id: string) => void,
+  { features, trajectories }: ReturnType<typeof mapLayers>,
+  captions: { start: string; end: string },
+  select: (selection: MapSelection) => void,
   signal: AbortSignal,
-) {
+): Promise<AnswerMapHandle> {
+  const positions = [
+    ...features.flatMap((feature) => vertices(feature.geometry)),
+    ...trajectories.flatMap((trajectory) => trajectory.view.positions),
+  ];
+  const first = positions[0];
+  if (!first) throw new Error("Map is empty");
   const runtime = createAmapRuntime(async () => config);
-  const sdk = (await runtime.load(signal)) as SDK;
+  const sdk = (await runtime.load(signal)) as AnswerMapSdk;
   signal.throwIfAborted();
   const map = new sdk.Map(el, {
-    center: vertices(features[0]!.geometry)[0],
-    zoom: 15,
+    center: first,
+    zoom: 16,
     viewMode: "2D",
+    resizeEnable: true,
     scrollWheel: false,
   });
   try {
-    await new Promise<void>((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timer);
-        map.off("complete", ready);
-        map.off("error", fail);
-        signal.removeEventListener("abort", abort);
-      };
-      const ready = () => {
-        cleanup();
-        resolve();
-      };
-      const fail = () => {
-        cleanup();
-        reject(new Error("Map unavailable"));
-      };
-      const abort = () => {
-        cleanup();
-        reject(new DOMException("Aborted", "AbortError"));
-      };
-      const timer = setTimeout(fail, 20_000);
-      map.on("complete", ready);
-      map.on("error", fail);
-      signal.addEventListener("abort", abort, { once: true });
-    });
+    await waitForAmap(map, signal);
     signal.throwIfAborted();
-    const overlays = features.map((f) => {
-      const g = f.geometry;
-      const opts = { map, strokeColor: "#1d4ed8", strokeWeight: 4 };
+    map.addControl(new sdk.ToolBar());
+    map.addControl(new sdk.Scale());
+    const overlays: Record<MapLayerKind, AmapOverlay[]> = {
+      trajectory: [],
+      route: [],
+      fence: [],
+      point: [],
+    };
+    for (const feature of features) {
+      const shape = feature.geometry;
       const overlay =
-        g.type === "Point"
-          ? new sdk.Marker({ map, position: g.coordinates })
-          : g.type === "LineString"
-            ? new sdk.Polyline({ ...opts, path: g.coordinates })
-            : new sdk.Polygon({
-                ...opts,
-                path: g.coordinates,
-                fillColor: "#2563eb",
-                fillOpacity: 0.23,
+        shape.type === "Point"
+          ? new sdk.Marker({
+              map,
+              position: shape.coordinates,
+              title: feature.label,
+            })
+          : shape.type === "Polygon"
+            ? new sdk.Polygon({
+                map,
+                path: shape.coordinates,
+                strokeColor: fenceColor,
+                strokeWeight: 2,
+                fillColor: fenceColor,
+                fillOpacity: 0.2,
+                zIndex: 20,
+              })
+            : new sdk.Polyline({
+                map,
+                path: shape.coordinates,
+                ...(feature.kind === "trajectory"
+                  ? {
+                      strokeColor: trajectoryColor,
+                      strokeWeight: 4,
+                      zIndex: 55,
+                    }
+                  : {
+                      strokeColor: routeColor,
+                      strokeWeight: 7,
+                      strokeStyle: "dashed",
+                      strokeDasharray: [12, 7],
+                      zIndex: 50,
+                    }),
               });
-      overlay.on("click", () => select(f.id));
-      return overlay;
-    });
-    map.setFitView(overlays, true, [32, 32, 32, 32], 16);
-    return () => map.destroy();
-  } catch (e) {
+      overlay.on("click", () => select({ kind: "feature", id: feature.id }));
+      overlays[feature.kind].push(overlay);
+    }
+    for (const trajectory of trajectories) {
+      overlays.trajectory.push(
+        ...addTrajectoryOverlays(sdk, map, trajectory.view, captions, (index) =>
+          select({ kind: "trajectory", id: trajectory.id, index }),
+        ),
+      );
+    }
+    let [west, south] = first;
+    let [east, north] = first;
+    for (const [x, y] of positions) {
+      west = Math.min(west, x);
+      south = Math.min(south, y);
+      east = Math.max(east, x);
+      north = Math.max(north, y);
+    }
+    if (west !== east || south !== north) {
+      fitDisplayView(map, new sdk.Bounds([west, south], [east, north]), 16);
+    }
+    return {
+      setLayerVisible(layer, visible) {
+        for (const overlay of overlays[layer]) {
+          if (visible) overlay.show();
+          else overlay.hide();
+        }
+      },
+      destroy: () => map.destroy(),
+    };
+  } catch (error) {
     map.destroy();
-    throw e;
+    throw error;
   }
 }

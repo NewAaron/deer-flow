@@ -48,7 +48,12 @@ type Clickable = {
   ): void;
 };
 
-interface MapView {
+export interface AmapOverlay {
+  show(): void;
+  hide(): void;
+}
+
+export interface AmapView {
   on(name: "complete" | "error", listener: () => void): void;
   off(name: "complete" | "error", listener: () => void): void;
   addControl(control: unknown): void;
@@ -62,23 +67,25 @@ interface MapView {
   destroy(): void;
 }
 
-interface TrajectorySdk {
+export interface TrajectorySdk {
   Map: new (
     container: HTMLElement,
     options: Record<string, unknown>,
-  ) => MapView;
-  Polyline: new (options: Record<string, unknown>) => unknown;
+  ) => AmapView;
+  Polyline: new (options: Record<string, unknown>) => Clickable & AmapOverlay;
   MassMarks: new (
     data: { lnglat: Coordinate; index: number }[],
     options: Record<string, unknown>,
-  ) => Clickable & { setMap(map: MapView): void };
-  Marker: new (options: Record<string, unknown>) => Clickable;
+  ) => Clickable & AmapOverlay & { setMap(map: AmapView): void };
+  Marker: new (options: Record<string, unknown>) => Clickable & AmapOverlay;
   Bounds: new (southwest: Coordinate, northeast: Coordinate) => unknown;
   Size: new (width: number, height: number) => unknown;
   Pixel: new (x: number, y: number) => unknown;
   ToolBar: new () => unknown;
   Scale: new () => unknown;
 }
+
+export const trajectoryColor = "#2563eb";
 
 function dotStyle(sdk: TrajectorySdk) {
   const canvas = document.createElement("canvas");
@@ -87,7 +94,7 @@ function dotStyle(sdk: TrajectorySdk) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Trajectory layer unavailable");
   context.beginPath();
-  context.fillStyle = "#2563eb";
+  context.fillStyle = trajectoryColor;
   context.arc(8, 8, 7, 0, Math.PI * 2);
   context.fill();
   return {
@@ -100,6 +107,80 @@ function dotStyle(sdk: TrajectorySdk) {
 export interface TrajectoryMapHandle {
   fit(): void;
   destroy(): void;
+}
+
+export function addTrajectoryOverlays(
+  sdk: TrajectorySdk,
+  map: AmapView,
+  trajectory: TrajectoryView,
+  captions: { start: string; end: string },
+  select: (index: number) => void,
+): AmapOverlay[] {
+  const first = trajectory.positions[0];
+  if (!first) return [];
+  const overlays: AmapOverlay[] = [];
+  if (trajectory.paths.length) {
+    overlays.push(
+      new sdk.Polyline({
+        map,
+        path: trajectory.paths,
+        strokeColor: trajectoryColor,
+        strokeWeight: 4,
+        strokeOpacity: 0.9,
+        lineJoin: "round",
+        zIndex: 55,
+      }),
+    );
+  }
+  const dots = new sdk.MassMarks(
+    trajectory.positions.map((lnglat, index) => ({ lnglat, index })),
+    { style: dotStyle(sdk), zIndex: 80, cursor: "pointer" },
+  );
+  dots.on("click", (event) => {
+    const index = event.data.index;
+    if (Number.isInteger(index) && trajectory.points[index]) select(index);
+  });
+  dots.setMap(map);
+  overlays.push(dots);
+  const start = new sdk.Marker({ map, position: first, title: captions.start });
+  start.on("click", () => select(0));
+  overlays.push(start);
+  const lastIndex = trajectory.positions.length - 1;
+  const last = trajectory.positions[lastIndex];
+  if (last && lastIndex > 0) {
+    const end = new sdk.Marker({ map, position: last, title: captions.end });
+    end.on("click", () => select(lastIndex));
+    overlays.push(end);
+  }
+  return overlays;
+}
+
+export function waitForAmap(map: AmapView, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      map.off("complete", complete);
+      map.off("error", fail);
+      signal.removeEventListener("abort", abort);
+    };
+    const complete = () => {
+      cleanup();
+      resolve();
+    };
+    const fail = () => {
+      cleanup();
+      reject(new Error("Map unavailable"));
+    };
+    const abort = () => {
+      cleanup();
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timeout = setTimeout(fail, 20_000);
+    map.on("complete", complete);
+    map.on("error", fail);
+    signal.addEventListener("abort", abort, { once: true });
+  });
 }
 
 export async function mountTrajectoryMap(
@@ -147,64 +228,11 @@ export async function mountTrajectoryMap(
   };
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timeout);
-        map.off("complete", complete);
-        map.off("error", fail);
-        signal.removeEventListener("abort", abort);
-      };
-      const complete = () => {
-        cleanup();
-        resolve();
-      };
-      const fail = () => {
-        cleanup();
-        reject(new Error("Map unavailable"));
-      };
-      const abort = () => {
-        cleanup();
-        reject(new DOMException("Aborted", "AbortError"));
-      };
-      const timeout = setTimeout(fail, 20_000);
-      map.on("complete", complete);
-      map.on("error", fail);
-      signal.addEventListener("abort", abort, { once: true });
-    });
+    await waitForAmap(map, signal);
     signal.throwIfAborted();
     map.addControl(new sdk.ToolBar());
     map.addControl(new sdk.Scale());
-    if (trajectory.paths.length) {
-      new sdk.Polyline({
-        map,
-        path: trajectory.paths,
-        strokeColor: "#2563eb",
-        strokeWeight: 4,
-        strokeOpacity: 0.9,
-        lineJoin: "round",
-      });
-    }
-    const dots = new sdk.MassMarks(
-      trajectory.positions.map((lnglat, index) => ({ lnglat, index })),
-      { style: dotStyle(sdk), zIndex: 80, cursor: "pointer" },
-    );
-    dots.on("click", (event) => {
-      const index = event.data.index;
-      if (Number.isInteger(index) && trajectory.points[index]) select(index);
-    });
-    dots.setMap(map);
-    new sdk.Marker({ map, position: first, title: captions.start }).on(
-      "click",
-      () => select(0),
-    );
-    const lastIndex = trajectory.positions.length - 1;
-    const last = trajectory.positions[lastIndex];
-    if (last && lastIndex > 0) {
-      new sdk.Marker({ map, position: last, title: captions.end }).on(
-        "click",
-        () => select(lastIndex),
-      );
-    }
+    addTrajectoryOverlays(sdk, map, trajectory, captions, select);
     fit();
     return { fit, destroy };
   } catch (error) {

@@ -987,13 +987,14 @@ test("anchors an edit-regenerate replay on the replacement human identity", asyn
     defaultOptions: { queries: { retry: false } },
   });
   const { rerender, result } = renderHook(
-    () =>
+    (allowWebSearch: boolean | undefined) =>
       useThreadStream({
+        allowWebSearch,
         context: DEFAULT_LOCAL_SETTINGS.context,
         isMock: false,
         threadId: "thread-1",
       }),
-    { wrapper: createWrapper(queryClient) },
+    { initialProps: false, wrapper: createWrapper(queryClient) },
   );
   await flushFrames();
   expect(visibleMessageIds(result.current.thread.messages)).toEqual([
@@ -1001,6 +1002,7 @@ test("anchors an edit-regenerate replay on the replacement human identity", asyn
     "srv-a1",
   ]);
 
+  rerender(true);
   await act(async () => {
     await result.current.editAndRegenerateMessage(
       "thread-1",
@@ -1008,6 +1010,12 @@ test("anchors an edit-regenerate replay on the replacement human identity", asyn
       "Edited question",
     );
   });
+  expect(streamMockState.submit).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      context: expect.objectContaining({ allow_web_search: true }),
+    }),
+  );
 
   // The superseded turn is masked; the replacement human from the prepare
   // response is shown optimistically with its server-assigned identity.

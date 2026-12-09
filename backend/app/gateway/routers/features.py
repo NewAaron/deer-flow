@@ -21,7 +21,7 @@ from deerflow.knowledge.providers import get_knowledge_capabilities
 from deerflow.mcp.trusted_auth import cvci_oidc_enabled
 from deerflow.scheduler.runtime import scheduler_tools_enabled
 from deerflow.subagents.capacity import configured_subagent_max_running
-from deerflow.tools.cvci_web_search import SearchBroker
+from deerflow.tools.cvci_web_search import configured_cleversee_search
 
 router = APIRouter(prefix="/api", tags=["features"])
 
@@ -163,8 +163,7 @@ async def _web_search_feature(request: Request) -> WebSearchFeature | None:
         return None
     if get_cvci_authorization(request) is None or read_session_reference(request) is None:
         return WebSearchFeature(available=False)
-    broker = SearchBroker.from_environment()
-    return WebSearchFeature(available=broker is not None and await broker.available())
+    return WebSearchFeature(available=await configured_cleversee_search() is not None)
 
 
 async def _show_reasoning(request: Request) -> bool:

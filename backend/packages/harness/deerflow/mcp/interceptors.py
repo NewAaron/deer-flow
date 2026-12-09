@@ -5,11 +5,14 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from langchain_core.tools import ToolException
+
 from deerflow.config.extensions_config import ExtensionsConfig
+from deerflow.mcp.cleversee import managed_search_servers
 from deerflow.mcp.config_normalization import normalize_mcp_interceptor_paths
 from deerflow.mcp.context_headers import build_context_headers_interceptor
 from deerflow.mcp.oauth import build_oauth_tool_interceptor
-from deerflow.mcp.trusted_auth import build_trusted_cvci_interceptor
+from deerflow.mcp.trusted_auth import build_trusted_cvci_interceptor, cvci_oidc_enabled
 from deerflow.mcp.user_scoped_auth import build_user_scoped_auth_interceptor
 from deerflow.reflection import resolve_variable
 
@@ -27,6 +30,15 @@ def build_mcp_tool_interceptors(
 ) -> list[Any]:
     """Build OAuth, user-scoped auth, context headers, then custom MCP interceptors."""
     interceptors: list[Any] = []
+    if cvci_oidc_enabled():
+        protected_servers = managed_search_servers(extensions_config)
+
+        async def require_public_search_entry(request: Any, handler: Any) -> Any:
+            if request.server_name in protected_servers:
+                raise ToolException("CleverSee 搜索须通过当前会话的联网权限调用。")
+            return await handler(request)
+
+        interceptors.append(require_public_search_entry)
     oauth_interceptor = oauth_builder(extensions_config)
     if oauth_interceptor is not None:
         interceptors.append(oauth_interceptor)

@@ -291,7 +291,7 @@ export function buildRunContext({
   return {
     ...contextOverrides,
     ...ownedSettings,
-    ...(allowWebSearch ? { allow_web_search: true } : {}),
+    ...(allowWebSearch === true ? { allow_web_search: true } : {}),
     ...(typeof extraContext?.model_name === "string"
       ? { model_name: extraContext.model_name }
       : {}),

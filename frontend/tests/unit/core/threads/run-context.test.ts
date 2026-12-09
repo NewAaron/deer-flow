@@ -24,6 +24,12 @@ describe("buildRunContext", () => {
     expect(
       buildRunContext({ ...options, allowWebSearch: false }),
     ).not.toHaveProperty("allow_web_search");
+    expect(
+      buildRunContext({
+        ...options,
+        allowWebSearch: "true" as unknown as boolean,
+      }),
+    ).not.toHaveProperty("allow_web_search");
   });
 
   it("uses the current UI locale instead of stale saved or caller context", () => {

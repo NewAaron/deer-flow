@@ -151,15 +151,15 @@ def test_cvci_reasoning_visibility_reads_current_config_and_fails_closed(monkeyp
 def test_cvci_search_availability_requires_a_browser_session(monkeypatch) -> None:
     monkeypatch.setenv("DEER_FLOW_CVCI_OIDC_ENABLED", "1")
     app = _app_with_config(agents_api_enabled=True)
-    status = AsyncMock(return_value=True)
+    status = AsyncMock(return_value=object())
     app.state.cvci_authorization = SimpleNamespace(show_reasoning=AsyncMock(return_value=False))
-    monkeypatch.setattr(features.SearchBroker, "from_environment", lambda: SimpleNamespace(available=status))
+    monkeypatch.setattr(features, "configured_cleversee_search", status)
     with TestClient(app) as client:
         assert client.get("/api/features").json()["web_search"] == {"available": False}
         status.assert_not_called()
         monkeypatch.setattr(features, "read_session_reference", lambda request: object())
         assert client.get("/api/features").json()["web_search"] == {"available": True}
-        status.return_value = False
+        status.return_value = None
         assert client.get("/api/features").json()["web_search"] == {"available": False}
 
 

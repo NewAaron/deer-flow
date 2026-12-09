@@ -73,6 +73,17 @@ Only standalone tool discovery without a model falls back to the base profile.
 
 1. **Config-defined tools** - Resolved from `config.yaml` via `resolve_variable()`
 2. **MCP tools** - From enabled MCP servers (lazy initialized, cached with resolved-path + content-signature invalidation)
+
+In CVCI deployments, the platform `cleversee` connection is invoked through the
+run-scoped `web_search` tool. Keep the raw hosted MCP tools out of normal and
+deferred agent tool lists, including aliases. Generate queries with a separate
+model call over eligible visible user text. Never pass the lead agent's draft,
+assistant summaries, tool results or attachment content into that call. Check
+the run permission and final query for private data before either transport
+is called. Ordinary search uses the pinned official MCP endpoint.
+Authority-scoped search uses the internal HTTP bridge under the same call limit.
+The CVCI GenOffice deployment exposes document operations. Exclude its
+unsupported search shim from agent tool catalogs.
 3. **Built-in tools**:
    - `inspect_run_status` - Read-only snapshot of visible run message/tool-call counts, reported token usage, the latest reported model-input/context-window ratio, summary presence and unfinished to-do counts. It reads LangGraph `runtime.state` and the worker-owned pre-run message-ID boundary; it never returns message or to-do content. The scope is `current_run_visible` when that boundary is still present (or the run began with no prior messages), otherwise `visible_state`; in the latter case `tool_calls_this_run` is unknown (`null`). Compaction and providers omitting usage can make counts incomplete, so keep these limitations in the tool description and do not claim exact budgeting. Bind the effective model's configured `context_window` during tool assembly; no model-supplied identity or scope arguments are accepted.
    - `present_files` - Make output files visible to user (only `/mnt/user-data/outputs`); virtual paths use `resolve_runtime_user_id(runtime)` so validation resolves the same user-scoped outputs directory established by `ThreadDataMiddleware`

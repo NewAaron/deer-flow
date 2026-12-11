@@ -84,7 +84,7 @@ def _message_type(message: Any) -> str | None:
     return msg_type if isinstance(msg_type, str) else None
 
 
-def extract_unanswered_human_input_request(messages: Sequence[Any] | None) -> dict[str, str] | None:
+def extract_unanswered_human_input_request(messages: Sequence[Any] | None, *, include_form_fields: bool = False) -> dict[str, Any] | None:
     """Return the trailing unanswered ``human_input_request`` from *messages*, or ``None``.
 
     ``ask_clarification`` and structured human-input tool interrupts place the
@@ -92,6 +92,9 @@ def extract_unanswered_human_input_request(messages: Sequence[Any] | None) -> di
     active prompt sits in the trailing run of tool messages. Once the user
     replies (with a structured ``human_input_response`` or any later non-tool
     turn), the request is no longer pending.
+
+    Consumers that validate a form reply can request the field definitions
+    from the same pending v2 artifact.
     """
     if not messages:
         return None
@@ -116,10 +119,13 @@ def extract_unanswered_human_input_request(messages: Sequence[Any] | None) -> di
             return None
         question = _non_empty_string(human_input.get("question")) or ""
         source = _non_empty_string(human_input.get("source")) or "ask_clarification"
-        return {
+        pending: dict[str, Any] = {
             "kind": "human_input_request",
             "request_id": request_id or "human_input_request",
             "question": question,
             "source": source,
         }
+        if include_form_fields and human_input.get("version") == 2 and human_input.get("input_mode") == "form":
+            pending["form_fields"] = human_input.get("fields")
+        return pending
     return None

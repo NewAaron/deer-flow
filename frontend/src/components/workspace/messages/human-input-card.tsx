@@ -26,6 +26,7 @@ import {
   buildInitialHumanInputFormValues,
   createHumanInputOptionResponse,
   createHumanInputTextResponse,
+  readHumanInputFormAnswerSummary,
   readHumanInputFormValue,
   type HumanInputField,
   type HumanInputFormValue,
@@ -348,7 +349,9 @@ export function HumanInputCard({
         </p>
       ) : answeredResponse ? (
         <p className="text-muted-foreground text-sm" aria-live="polite">
-          {t.humanInput.answeredValue(answeredResponse.value)}
+          {t.humanInput.answeredValue(
+            readHumanInputFormAnswerSummary(request, answeredResponse.value),
+          )}
         </p>
       ) : (
         <span />

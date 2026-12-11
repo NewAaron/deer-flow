@@ -547,6 +547,8 @@ export function buildHumanInputFormSummary(
   return parts.join("; ");
 }
 
+const HUMAN_INPUT_FORM_VALUES_MARKER = " [values: ";
+
 export function buildHumanInputFormSubmissionValue(
   request: HumanInputRequest,
   values: Record<string, HumanInputFormValue>,
@@ -563,7 +565,30 @@ export function buildHumanInputFormSubmissionValue(
     }
     record[field.name] = value!;
   }
-  return `${buildHumanInputFormSummary(request, values)} [values: ${JSON.stringify(record)}]`;
+  return `${buildHumanInputFormSummary(request, values)}${HUMAN_INPUT_FORM_VALUES_MARKER}${JSON.stringify(record)}]`;
+}
+
+export function readHumanInputFormAnswerSummary(
+  request: HumanInputRequest,
+  value: string,
+): string {
+  // A real submission has at least one field. The opening key quote is
+  // escaped if the same marker appears inside a JSON string.
+  const start = value.lastIndexOf(`${HUMAN_INPUT_FORM_VALUES_MARKER}{"`);
+  if (start === -1 || !value.endsWith("}]")) {
+    return value;
+  }
+  try {
+    const record = JSON.parse(
+      value.slice(start + HUMAN_INPUT_FORM_VALUES_MARKER.length, -1),
+    ) as Record<string, HumanInputFormValue>;
+    if (buildHumanInputFormSubmissionValue(request, record) === value) {
+      return value.slice(0, start);
+    }
+  } catch {
+    // Plain-text replies and legacy answers may contain the marker literally.
+  }
+  return value;
 }
 
 export function createHumanInputTextResponse(

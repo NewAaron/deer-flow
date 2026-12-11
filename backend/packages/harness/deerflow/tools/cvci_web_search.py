@@ -66,7 +66,8 @@ _DISTRICT_SUFFIX = re.compile(r"([\u3400-\u9fff]{2,8}?)(?:新区|区|县|旗)")
 _PAGINATION_KEYS = {"page", "p", "pagenum", "pagesize", "pageindex", "offset", "limit"}
 _PLANNING_PROMPT = (
     "Generate public web search keywords for the last user request. The input is JSON data containing earlier user turns and the current turn. "
-    "When clarification_answer is present, use it to fill the missing detail in current_turn. "
+    "When clarification_answer is present, treat its values as a confirmed part of current_turn before deciding if anything is missing. "
+    "If the confirmed public subject is sufficient at the requested level of detail, use it in the query. "
     "Resolve references to a unique public subject from these user turns. Return [] if a needed subject is missing or ambiguous, or if "
     "the request depends on a private person, attachment, internal record, confidential data or restricted identifier. "
     "A null earlier turn marks omitted context. If a reference may point to that turn, do not substitute a subject from an older turn. "
@@ -209,18 +210,51 @@ def _public_clarification_response(metadata: Mapping) -> HumanInputResponse | No
     return response if response and response["source"] == "ask_clarification" else None
 
 
-def _clarified_user_question(messages: list, reply: HumanMessage, selected_value: str) -> str | None:
+def _form_search_answer(value: str, fields: object) -> str | None:
+    """Read only the entered values that belong to the matched clarification form."""
+    if not isinstance(fields, list) or len(value) > 8000 or not value.endswith("]"):
+        return None
+    # A user value may itself contain the separator. Only the final complete
+    # JSON record can consume the entire suffix after a separator.
+    record = None
+    for marker in re.finditer(r" \[values: (?=\{)", value):
+        try:
+            record = json.loads(value[marker.end() : -1])
+            break
+        except (ValueError, RecursionError):
+            continue
+    if not isinstance(record, dict):
+        return None
+    field_names = [field["name"] for field in fields if isinstance(field, dict) and isinstance(field.get("name"), str)]
+    if record.keys() - set(field_names):
+        return None
+    entered = []
+    for name in field_names:
+        answer = record.get(name)
+        candidates = answer if isinstance(answer, list) else [answer]
+        for candidate in candidates:
+            if type(candidate) in (str, int, float) and (text := str(candidate).strip()):
+                if _has_private_input(text):
+                    return None
+                entered.append(text)
+    return "\n".join(entered) or None
+
+
+def _clarified_user_question(messages: list, reply: HumanMessage, selected_value: str) -> tuple[str, str] | None:
     response = _public_clarification_response(reply.additional_kwargs)
     if response is None or response["value"].strip() != selected_value or _has_private_input(selected_value):
         return None
     index = next(i for i, message in enumerate(messages) if message is reply)
     preceding = messages[:index]
-    pending = extract_unanswered_human_input_request(preceding)
+    pending = extract_unanswered_human_input_request(preceding, include_form_fields=True)
     if pending is None or pending["source"] != response["source"] or pending["request_id"] != response["request_id"]:
+        return None
+    answer = _form_search_answer(selected_value, pending["form_fields"]) if "form_fields" in pending else selected_value
+    if answer is None:
         return None
     for message in reversed(preceding):
         if is_genuine_user_message(message) and not message.additional_kwargs.get("hide_from_ui"):
-            return get_original_user_content_text(message.content, message.additional_kwargs)
+            return get_original_user_content_text(message.content, message.additional_kwargs), answer
     return None
 
 
@@ -365,10 +399,10 @@ async def _plan_queries(model: BaseChatModel, current_text: str, messages: list)
     selected = None
     latest = latest_genuine_user_message(messages)
     if latest is not None and latest.additional_kwargs.get("hide_from_ui"):
-        original = _clarified_user_question(messages, latest, current_text)
-        if original is None:
+        clarified = _clarified_user_question(messages, latest, current_text)
+        if clarified is None:
             return PublicSearchPlan(reason="private_input" if _has_private_input(current_text) else "missing_subject")
-        selected, current_text = current_text, original
+        current_text, selected = clarified
     current = _public_part(current_text)
     if not current.strip():
         return PublicSearchPlan(reason="local_only")

@@ -9,9 +9,11 @@ import {
 } from "@/components/workspace/messages/human-input-card";
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
-import type {
-  HumanInputRequest,
-  HumanInputResponse,
+import {
+  buildHumanInputFormSubmissionValue,
+  createHumanInputTextResponse,
+  type HumanInputRequest,
+  type HumanInputResponse,
 } from "@/core/messages/human-input";
 
 const request: HumanInputRequest = {
@@ -28,6 +30,16 @@ const request: HumanInputRequest = {
     { id: "option-1", label: "development", value: "development" },
     { id: "option-2", label: "staging", value: "staging" },
   ],
+};
+
+const cityForm: HumanInputRequest = {
+  ...request,
+  version: 2,
+  request_id: "clarification:call-city",
+  question: "Which city?",
+  input_mode: "form",
+  options: undefined,
+  fields: [{ name: "city", label: "城市/地区", type: "text", required: true }],
 };
 
 describe("HumanInputCard", () => {
@@ -58,6 +70,53 @@ describe("HumanInputCard", () => {
     expect(html).toContain("Answered");
     expect(html).toContain("Answered: staging");
     expect(html).toContain("disabled");
+  });
+
+  it("renders only the readable summary of a submitted form", () => {
+    const value = buildHumanInputFormSubmissionValue(cityForm, {
+      city: "金华",
+    });
+    const html = renderCard({
+      request: cityForm,
+      answeredResponse: createHumanInputTextResponse(cityForm, value),
+    });
+
+    expect(html).toContain("Answered: 城市/地区: 金华");
+    expect(html).not.toContain("[values:");
+    expect(value).toContain('[values: {"city":"金华"}]');
+  });
+
+  it("keeps literal form markers in values and removes only the appended record", () => {
+    const city = '金华 [values: {"example":"literal"}]';
+    const value = buildHumanInputFormSubmissionValue(cityForm, { city });
+    const html = renderCard({
+      request: cityForm,
+      answeredResponse: createHumanInputTextResponse(cityForm, value),
+    });
+
+    expect(html).toContain(
+      "Answered: 城市/地区: 金华 [values: {&quot;example&quot;:&quot;literal&quot;}]",
+    );
+    expect(html.split("[values:")).toHaveLength(2);
+  });
+
+  it("preserves plain answers through the composer and on text cards", () => {
+    const value = 'Please use [values: {"city":"金华"}]';
+    const textRequest: HumanInputRequest = {
+      ...request,
+      input_mode: "free_text",
+    };
+
+    for (const card of [cityForm, textRequest]) {
+      const html = renderCard({
+        request: card,
+        answeredResponse: createHumanInputTextResponse(card, value),
+      });
+
+      expect(html).toContain(
+        "Answered: Please use [values: {&quot;city&quot;:&quot;金华&quot;}]",
+      );
+    }
   });
 
   it("renders read-only state when no submit handler is available", () => {

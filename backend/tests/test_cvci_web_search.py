@@ -88,6 +88,56 @@ async def test_clarification_search_combines_original_weather_question_and_selec
     }
 
 
+def _weather_form(response_value='城市/地区: 金华 [values: {"city":"金华"}]'):
+    messages = _weather_clarification("查询明天的天气预报")
+    messages[-2].artifact["human_input"].update(version=2, input_mode="form", fields=[{"name": "city", "label": "城市/地区", "type": "text", "required": True}])
+    response = messages[-1].additional_kwargs["human_input_response"]
+    response.update(response_kind="text", value=response_value)
+    response.pop("option_id")
+    return messages
+
+
+@pytest.mark.asyncio
+async def test_weather_form_projects_the_filled_city_into_public_search(monkeypatch):
+    messages = _weather_form()
+    raw_answer = search.public_search_text("", messages[-1].additional_kwargs)
+    generated = "金华 明天天气预报"
+    model = _model(generated, subject="金华")
+    provider = SimpleNamespace(search=AsyncMock(return_value=[{"title": "金华天气预报", "url": "https://example.org/weather"}]))
+    monkeypatch.setattr(search, "configured_cleversee_search", AsyncMock(return_value=provider))
+    runtime = SimpleNamespace(context={"run_id": "form"}, state={"messages": messages})
+
+    with search.public_search_scope(search.PublicSearchRun("form", raw_answer, None, AsyncMock())):
+        await search.build_public_web_search(model).coroutine("公开资料检索", runtime)
+
+    assert json.loads(model.ainvoke.await_args.args[0][1].content) == {
+        "earlier_user_turns": [],
+        "current_turn": "查询明天的天气预报",
+        "clarification_answer": "金华",
+    }
+    provider.search.assert_awaited_once_with(generated)
+
+
+@pytest.mark.parametrize(
+    ("form_value", "reason"),
+    [
+        ('城市: 金华 [values: {"outside_card":"金华"}]', "missing_subject"),
+        ("城市: 金华 [values: {broken}]", "missing_subject"),
+        ('城市: 金华 [values: {"city":"浙A·12345"}]', "private_input"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_invalid_or_sensitive_form_values_stop_before_planning(form_value, reason):
+    messages = _weather_form(form_value)
+    raw_answer = search.public_search_text("", messages[-1].additional_kwargs)
+    model = _model("金华 天气预报")
+
+    plan = await search._plan_queries(model, raw_answer, messages)
+
+    assert plan.reason == reason
+    model.ainvoke.assert_not_awaited()
+
+
 @pytest.mark.parametrize(
     ("question", "reply_id", "answer", "reason"),
     [

@@ -70,6 +70,11 @@ through run-event or specialized APIs:
 
 ## Authoritative Run Outcome
 
+`run.public_search` (`trace`) records permission, progress and the outcome of
+public search in CVCI chat. Its `public_search_status` custom SSE payload matches
+the stored content. Use the highest revision for the run. The event contains
+counts and diagnostic codes only.
+
 `run.terminal` (`trace`) records the owning Worker's confirmed final business
 outcome. It is a singleton identified by `(thread_id, run_id, event_type)` and
 confirmed through `put_if_absent()`. Content contains only `status`:

@@ -483,6 +483,55 @@ export const enUS: Translations = {
   },
 
   // Input Box
+  publicSearch: {
+    label: "Web search status",
+    authorized: "Web search permitted",
+    requested: "Web search requested",
+    unrecorded: "Not recorded",
+    unavailable: "Status temporarily unavailable",
+    phases: {
+      not_requested: "No web search this turn",
+      authorized: "Authorized and awaiting search",
+      clarifying: "Waiting for search details",
+      searching: "Searching",
+      finished: "Completed",
+      blocked: "Search did not complete",
+    },
+    reasons: {
+      off: "Allow web search is off",
+      not_needed: "Web search was unnecessary",
+      local_only: "This turn is limited to internal sources",
+      session_required: "A valid sign-in session is required",
+      unconfigured: "The search service is not configured",
+      missing_subject: "The search subject needs clarification",
+      private_input: "Search terms include information that cannot be shared",
+      planning_failed: "Could not create a valid search plan",
+      transport_unavailable: "The search service is temporarily unavailable",
+      timeout: "Search timed out",
+      provider_auth: "Search service authentication failed",
+      rate_limited: "The search service is rate-limited",
+      budget_exhausted: "This turn reached the search limit",
+      no_match: "No matching sources were found",
+      no_verifiable_award:
+        "Search completed. No verifiable award notices found",
+      matched: "Sources were found",
+      cancelled: "The turn was cancelled",
+    },
+    providers: {
+      cleversee: "CleverSee",
+      official_bridge: "Official-site bridge",
+    },
+    health: {
+      ready: "Available",
+      unavailable: "Temporarily unavailable",
+      unconfigured: "Not configured",
+      unknown: "Not checked",
+      auth_error: "Authentication failed",
+      rate_limited: "Rate-limited",
+    },
+    counts: (queries, attempts, retries, results) =>
+      `Queries ${queries} · Attempts ${attempts} · Retries ${retries} · Results ${results}`,
+  },
   inputBox: {
     mentionPicker: "Add a reference",
     mentionSearch: "Search skills, project files, conversations and plugins",

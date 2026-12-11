@@ -20,6 +20,7 @@ import { fetch } from "../api/fetcher";
 import { getBackendBaseURL } from "../config";
 import { useI18n } from "../i18n/hooks";
 import type { Locale } from "../i18n/locale";
+import { parseHumanInputResponse } from "../messages/human-input";
 import { getMessageRunId } from "../messages/run-duration";
 import { isErrorToolMessage } from "../messages/tool-error";
 import {
@@ -54,6 +55,12 @@ import {
   messageIdentity,
   trustedMessageSeq,
 } from "./message-order";
+import {
+  latestPublicSearchStatus,
+  parsePublicSearchStatus,
+  publicSearchHistoryKey,
+  type PublicSearchStatus,
+} from "./public-search";
 import {
   hasRenderedThreadStateUpdate,
   reduceThreadStateUpdates,
@@ -100,6 +107,8 @@ export type ThreadStreamOptions = {
 type SendMessageOptions = {
   additionalKwargs?: Record<string, unknown>;
   additionalInputMessages?: Message[];
+  /** Local marker set by the signed-in chat page's human input card handler. */
+  fromHumanInputCard?: boolean;
   /**
    * Thread IDs of conversations the user attached for this run. They ride in
    * `context.conversation_references`, which the Gateway consumes at admission;
@@ -1983,6 +1992,15 @@ export function useThreadStream({
   const [liveMessagesThreadId, setLiveMessagesThreadId] = useState<
     string | null
   >(null);
+  const [livePublicSearch, setLivePublicSearch] = useState<{
+    threadId: string;
+    statuses: ReadonlyMap<string, PublicSearchStatus>;
+  } | null>(null);
+  useEffect(() => {
+    setLivePublicSearch((current) =>
+      current?.threadId === currentViewThreadId ? current : null,
+    );
+  }, [currentViewThreadId]);
   const [pendingSupersededRunIds, setPendingSupersededRunIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
@@ -2033,7 +2051,9 @@ export function useThreadStream({
   const completedRunIdsRef = useRef(new Set<string>());
   // onCreated fires only for runs this hook submitted. A failed submit stays
   // with the submit flow; only SDK reconnects are handed to recovery.
-  const submittedRunIdRef = useRef<string | null>(null);
+  const submittedRunRef = useRef<{ threadId: string; runId: string } | null>(
+    null,
+  );
 
   // Keep listeners ref updated with latest callbacks
   useEffect(() => {
@@ -2095,7 +2115,7 @@ export function useThreadStream({
       if (
         run &&
         !rejoin.inFlight &&
-        run.run_id !== submittedRunIdRef.current &&
+        run.run_id !== submittedRunRef.current?.runId &&
         readReconnectRun(run.thread_id) === run.run_id
       ) {
         // The SDK's same-tab reconnect tries once and keeps its pointer on
@@ -2175,7 +2195,10 @@ export function useThreadStream({
     // Keep explicit: SDK types claim @default true, but runtime uses throttle ?? false.
     throttle: true,
     onCreated(meta) {
-      submittedRunIdRef.current = meta.run_id;
+      submittedRunRef.current = {
+        threadId: meta.thread_id,
+        runId: meta.run_id,
+      };
       handleStreamStart(meta.thread_id, meta.run_id);
       const now = new Date().toISOString();
       upsertThreadInSearchCache(queryClient, {
@@ -2268,6 +2291,40 @@ export function useThreadStream({
           ? (event as { type: unknown }).type
           : undefined;
 
+      if (eventType === "public_search_status") {
+        const status = parsePublicSearchStatus(event);
+        const ownerThreadId = threadIdRef.current;
+        const submittedRun = submittedRunRef.current;
+        const knownSubmittedRunId =
+          submittedRun?.threadId === ownerThreadId
+            ? submittedRun.runId
+            : undefined;
+        const knownActiveRunId =
+          onStreamThreadId === ownerThreadId ? activeRunId : undefined;
+        if (
+          !status ||
+          !ownerThreadId ||
+          ownerThreadId !== currentViewThreadIdRef.current ||
+          (status.run_id !== knownSubmittedRunId &&
+            status.run_id !== knownActiveRunId &&
+            status.run_id !== readReconnectRun(ownerThreadId))
+        ) {
+          return;
+        }
+        setLivePublicSearch((current) => {
+          const statuses =
+            current?.threadId === ownerThreadId ? current.statuses : undefined;
+          const previous = statuses?.get(status.run_id);
+          if (latestPublicSearchStatus(previous, status) !== status)
+            return current;
+          return {
+            threadId: ownerThreadId,
+            statuses: new Map(statuses).set(status.run_id, status),
+          };
+        });
+        return;
+      }
+
       if (eventType === "stream_replay_gap") {
         setOptimisticMessages([]);
         setOptimisticThreadId(null);
@@ -2283,6 +2340,12 @@ export function useThreadStream({
         localTurnAnchorRef.current = null;
         tasksRef.current = {};
         setTasks({});
+        setLivePublicSearch(null);
+        if (threadIdRef.current) {
+          void queryClient.invalidateQueries({
+            queryKey: publicSearchHistoryKey(threadIdRef.current),
+          });
+        }
         invalidateStoppedThreadCaches(queryClient, threadIdRef.current, isMock);
         toast.warning(t.conversation.streamReplayGap);
         return;
@@ -2344,6 +2407,9 @@ export function useThreadStream({
     onFinish(state, run) {
       if (run) {
         completedRunIdsRef.current.add(run.run_id);
+        void queryClient.invalidateQueries({
+          queryKey: [...publicSearchHistoryKey(run.thread_id), run.run_id],
+        });
       }
       settleActiveRunRejoin();
       listeners.current.onFinish?.(state.values);
@@ -2653,6 +2719,11 @@ export function useThreadStream({
       // checkpoint must never promote an older history-only human into this
       // turn's anchor).
       const hideFromUI = options?.additionalKwargs?.hide_from_ui === true;
+      const isClarificationCardReply =
+        hideFromUI &&
+        options?.fromHumanInputCard === true &&
+        parseHumanInputResponse(options.additionalKwargs?.human_input_response)
+          ?.source === "ask_clarification";
       const humanMessageId = `local-human-${uuid()}`;
       localTurnAnchorRef.current = {
         threadId,
@@ -2815,8 +2886,7 @@ export function useThreadStream({
               extraContext,
               conversationReferences: options?.conversationReferences,
               allowWebSearch:
-                allowWebSearch &&
-                options?.additionalKwargs?.hide_from_ui !== true,
+                allowWebSearch && (!hideFromUI || isClarificationCardReply),
             }),
           },
         );
@@ -3290,8 +3360,27 @@ export function useThreadStream({
     messages: mergedMessages,
   } as typeof thread;
 
+  const submittedRun = submittedRunRef.current;
+  const submittedPublicSearchRunId =
+    submittedRun?.threadId === currentViewThreadId &&
+    !completedRunIdsRef.current.has(submittedRun.runId)
+      ? submittedRun.runId
+      : undefined;
   return {
     thread: mergedThread,
+    publicSearch: {
+      liveStatuses:
+        livePublicSearch?.threadId === currentViewThreadId
+          ? livePublicSearch?.statuses
+          : undefined,
+      activeRunId:
+        thread.isLoading && threadIdRef.current === currentViewThreadId
+          ? (submittedPublicSearchRunId ??
+            (onStreamThreadId === currentViewThreadId
+              ? activeRunId
+              : undefined))
+          : undefined,
+    },
     pendingUsageMessages,
     sendMessage,
     regenerateMessage,

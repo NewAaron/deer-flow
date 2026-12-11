@@ -126,6 +126,7 @@ import {
   type ComposerDraft,
   writeComposerDraft,
 } from "@/core/threads/composer-draft";
+import type { PublicSearchFeature } from "@/core/threads/public-search";
 import { threadTokenUsageQueryKey } from "@/core/threads/token-usage";
 import { textOfMessage } from "@/core/threads/utils";
 import {
@@ -394,6 +395,7 @@ export function InputBox({
   webSearch?: {
     available: boolean;
     enabled: boolean;
+    health?: PublicSearchFeature["health"];
     onChange: (enabled: boolean) => void;
   };
   initialValue?: string;
@@ -1859,6 +1861,19 @@ export function InputBox({
   const isComposerDisabled = disabled === true;
   const isMockThread = isMock === true;
   const composerLocked = isComposerDisabled || polishingInput || mentionBusy;
+  const webSearchTitle = webSearch
+    ? [
+        webSearch.available
+          ? t.inputBox.webSearch
+          : t.inputBox.webSearchUnavailable,
+        ...(webSearch.health
+          ? (["cleversee", "official_bridge"] as const).map(
+              (provider) =>
+                `${t.publicSearch.providers[provider]} · ${t.publicSearch.health[webSearch.health?.[provider] ?? "unknown"]}`,
+            )
+          : []),
+      ].join("\n")
+    : undefined;
   const showMentions =
     !disabled &&
     !polishingInput &&
@@ -3589,12 +3604,10 @@ export function InputBox({
               <PromptInputButton
                 type="button"
                 aria-pressed={webSearch.enabled}
-                title={
-                  webSearch.available
-                    ? t.inputBox.webSearch
-                    : t.inputBox.webSearchUnavailable
+                title={webSearchTitle}
+                disabled={
+                  composerLocked || (!webSearch.available && !webSearch.enabled)
                 }
-                disabled={composerLocked || !webSearch.available}
                 variant={webSearch.enabled ? "secondary" : "ghost"}
                 className="px-2 text-xs"
                 onClick={() => webSearch.onChange(!webSearch.enabled)}

@@ -28,8 +28,92 @@ def test_only_visible_public_query_text_is_admitted(text, metadata):
     assert search.public_search_text(text, metadata) is None
 
 
-def _model(*queries):
-    return SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content=json.dumps(list(queries), ensure_ascii=False))))
+def _weather_clarification(question="明天的天气预报", *, reply_id="pick-district", answer="金华市婺城区"):
+    return [
+        HumanMessage(content=question),
+        AIMessage(content="请选择地点"),
+        ToolMessage(
+            content="请选择地点",
+            tool_call_id="pick-district",
+            name="ask_clarification",
+            artifact={"human_input": {"kind": "human_input_request", "request_id": "pick-district", "source": "ask_clarification"}},
+        ),
+        HumanMessage(
+            content="模型生成的原始问题不应传给检索规划器",
+            additional_kwargs={
+                "hide_from_ui": True,
+                "human_input_response": {
+                    "version": 1,
+                    "kind": "human_input_response",
+                    "source": "ask_clarification",
+                    "request_id": reply_id,
+                    "response_kind": "option",
+                    "option_id": "wucheng",
+                    "value": answer,
+                },
+            },
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_clarification_search_combines_original_weather_question_and_selected_district(monkeypatch):
+    messages = _weather_clarification()
+    reply = messages[-1]
+    text = search.public_search_text(reply.content, reply.additional_kwargs)
+    assert text == "金华市婺城区"
+    generated = "金华市婺城区 明日 天气预报"
+    model = _model(generated, subject="金华市婺城区")
+    provider = SimpleNamespace(
+        search=AsyncMock(
+            return_value=[
+                {"title": "浙江金华婺城天气预报", "url": "https://example.org/weather"},
+                {"title": "金华金东天气预报", "url": "https://example.org/wrong-district"},
+            ]
+        )
+    )
+    monkeypatch.setattr(search, "configured_cleversee_search", AsyncMock(return_value=provider))
+    runtime = SimpleNamespace(context={"run_id": "clarified"}, state={"messages": messages})
+    run = search.PublicSearchRun("clarified", text, None, AsyncMock(return_value="ticket"))
+
+    with search.public_search_scope(run, interactive=True):
+        result = json.loads(await search.build_public_web_search(model).coroutine("明日天气", runtime))
+
+    provider.search.assert_awaited_once_with(generated)
+    assert [row["url"] for row in result["results"]] == ["https://example.org/weather"]
+    assert json.loads(model.ainvoke.await_args.args[0][1].content) == {
+        "earlier_user_turns": [],
+        "current_turn": "明天的天气预报",
+        "clarification_answer": "金华市婺城区",
+    }
+
+
+@pytest.mark.parametrize(
+    ("question", "reply_id", "answer", "reason"),
+    [
+        ("明天的天气预报", "stale-card", "金华市婺城区", "missing_subject"),
+        ("明天的天气预报，只查本地", "pick-district", "金华市婺城区", "local_only"),
+        ("明天的天气预报", "pick-district", "粤A·12345", "private_input"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_unmatched_local_only_or_sensitive_clarification_is_not_sent(monkeypatch, question, reply_id, answer, reason):
+    messages = _weather_clarification(question, reply_id=reply_id, answer=answer)
+    model = _model("金华市 天气")
+    provider = SimpleNamespace(search=AsyncMock())
+    monkeypatch.setattr(search, "configured_cleversee_search", AsyncMock(return_value=provider))
+    runtime = SimpleNamespace(context={"run_id": "clarified"}, state={"messages": messages})
+    run = search.PublicSearchRun("clarified", answer, None, AsyncMock(return_value="ticket"))
+    with search.public_search_scope(run, interactive=True):
+        result = json.loads(await search.build_public_web_search(model).coroutine("明日天气", runtime))
+    assert result["status"] == reason
+    model.ainvoke.assert_not_awaited()
+    provider.search.assert_not_awaited()
+
+
+def _model(*queries, **plan):
+    payload = {"intent": "search" if queries else "missing_subject", "queries": list(queries), **plan}
+    return SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(content=json.dumps(payload, ensure_ascii=False))))
 
 
 @pytest.mark.asyncio
@@ -44,7 +128,7 @@ async def test_disallowed_chat_returns_a_status_without_loading_planner_or_provi
         assert "unavailable for this run" in search.public_search_input_notice()
         assert search.public_search_interactive()
         result = json.loads(await tool("金华新闻", runtime))
-        assert result["status"] == "unavailable"
+        assert result["status"] == "off"
         assert result["results"] == []
     model.ainvoke.assert_not_awaited()
     configured_provider.assert_not_awaited()
@@ -54,8 +138,8 @@ async def test_disallowed_chat_returns_a_status_without_loading_planner_or_provi
 
 @pytest.mark.asyncio
 async def test_public_search_scope_requires_its_own_lead_run_and_bounds_requests(monkeypatch):
-    broker = SimpleNamespace(search=AsyncMock(return_value=[{"title": "交通政策"}]))
-    provider = SimpleNamespace(search=AsyncMock(return_value=[{"title": "运输公告"}]))
+    broker = SimpleNamespace(search=AsyncMock(return_value=[{"title": "交通政策", "url": "https://example.gov.cn/transport"}]))
+    provider = SimpleNamespace(search=AsyncMock())
     monkeypatch.setattr(search, "configured_cleversee_search", AsyncMock(return_value=provider))
     revalidate = AsyncMock(return_value="ticket")
     model = _model("道路运输 最新政策", "交通运输 近期公告")
@@ -81,14 +165,14 @@ async def test_public_search_scope_requires_its_own_lead_run_and_bounds_requests
         ):
             with pytest.raises(ToolException):
                 await tool("交通政策", rejected)
-        assert json.loads(await tool("交通政策", runtime, "transport"))["results"]
-        assert json.loads(await tool("交通政策", runtime))["results"]
-        with pytest.raises(ToolException, match="已查完"):
-            await tool("交通政策", runtime)
+        official = json.loads(await tool("交通政策", runtime, "transport"))
+        assert official["results"]
+        assert json.loads(await tool("交通政策", runtime)) == official
+        assert json.loads(await tool("交通政策", runtime)) == official
 
     assert not search.public_search_interactive()
     model.ainvoke.assert_awaited_once()
-    provider.search.assert_awaited_once_with("交通运输 近期公告")
+    provider.search.assert_not_awaited()
     broker.search.assert_awaited_once_with("道路运输 最新政策", "transport")
 
 
@@ -99,7 +183,8 @@ async def test_public_search_scope_requires_its_own_lead_run_and_bounds_requests
         (None, "联网查询知了是什么", "知了", "蝉 Cicadidae 昆虫 百科"),
         (None, "请帮我搜索 Node.js 支持周期？", "Node.js", "Node.js LTS release lifecycle end of life"),
         (None, "查询 https://example.org/about 的介绍", "Example.org", "https://example.org/about 官方介绍"),
-        ("先介绍一下示例科技有限公司", "这家公司最近一年的中标情况", "公司最近一年的中标情况", "示例科技有限公司 近12个月 招投标 中标公告"),
+        ("先介绍一下示例科技有限公司", "这家公司的官网", "公司官网", "示例科技有限公司 官网"),
+        (None, "查阅 https://example.org/list?page=2&limit=20", "公开网页", "https://example.org/list?page=2&limit=20"),
     ],
 )
 @pytest.mark.asyncio
@@ -115,7 +200,7 @@ async def test_contextually_generated_keywords_are_sent_to_provider(monkeypatch,
     with search.public_search_scope(run):
         result = json.loads(await search.build_public_web_search(model).coroutine(display_label, runtime))
 
-    assert result["query"] == generated
+    assert generated not in json.dumps(result, ensure_ascii=False)
     assert result["results"][0]["url"] == "https://example.org/source"
     provider.search.assert_awaited_once_with(generated)
     prompt = model.ainvoke.await_args.args[0]
@@ -125,10 +210,10 @@ async def test_contextually_generated_keywords_are_sent_to_provider(monkeypatch,
 
 @pytest.mark.asyncio
 async def test_planner_does_not_receive_internal_sources_or_main_agent_keywords(monkeypatch):
-    provider = SimpleNamespace(search=AsyncMock(return_value=[]))
+    provider = SimpleNamespace(search=AsyncMock(return_value=[{"title": "公司官网", "url": "https://example.org/company"}]))
     monkeypatch.setattr(search, "configured_cleversee_search", AsyncMock(return_value=provider))
-    model = _model("示例科技有限公司 近12个月 招投标 中标公告")
-    user_text = "查车牌 粤A·12345 的记录，这家公司最近一年的中标情况"
+    model = _model("示例科技有限公司 官网")
+    user_text = "先查内部车牌 粤A·12345 的记录，然后联网查这家公司的官网"
     messages = [
         HumanMessage(content="内部项目：黑曜石"),
         HumanMessage(content="只查本地蓝鲸运维项目"),
@@ -146,26 +231,26 @@ async def test_planner_does_not_receive_internal_sources_or_main_agent_keywords(
     with search.public_search_scope(run):
         result = json.loads(await search.build_public_web_search(model).coroutine("钻石商贸公司 中标情况", runtime))
 
-    assert result["results"] == []
+    assert result["results"][0]["url"] == "https://example.org/company"
     assert json.loads(model.ainvoke.await_args.args[0][1].content) == {
         "earlier_user_turns": [None, None, None, "先了解示例科技有限公司"],
-        "current_turn": "这家公司最近一年的中标情况",
+        "current_turn": "联网查这家公司的官网",
     }
-    provider.search.assert_awaited_once_with("示例科技有限公司 近12个月 招投标 中标公告")
+    provider.search.assert_awaited_once_with("示例科技有限公司 官网")
 
 
 @pytest.mark.parametrize(
     ("user_text", "display_label", "generated", "status"),
     [
-        ("联网查这家公司", "公司官网", [], "needs_public_terms"),
-        ("联网查附件里的单位信息", "单位信息", [], "needs_public_terms"),
-        ("只查系统，别联网查询金华新闻", "金华新闻", ["金华 新闻"], "needs_public_terms"),
-        ("查询金华新闻", "金华新闻", ["粤Ａ·12345"], "needs_public_terms"),
-        ("查询金华新闻", "金华新闻", ["API key: test-credential"], "needs_public_terms"),
-        ("查询金华新闻", "金华新闻", ["内部项目代号 ABCDEF"], "needs_public_terms"),
-        ("查询网页", "网页介绍", ["https://example.org/share?access=test-credential"], "needs_public_terms"),
-        ("查询网页", "网页介绍", ["http://192.168.0.2/records"], "needs_public_terms"),
-        ("查询金华新闻", "粤A·12345", ["金华新闻"], "blocked_private"),
+        ("联网查这家公司", "公司官网", [], "missing_subject"),
+        ("联网查附件里的单位信息", "单位信息", [], "private_input"),
+        ("只查系统，别联网查询金华新闻", "金华新闻", ["金华 新闻"], "local_only"),
+        ("查询金华新闻", "金华新闻", ["粤Ａ·12345"], "private_input"),
+        ("查询金华新闻", "金华新闻", ["API key: test-credential"], "private_input"),
+        ("查询金华新闻", "金华新闻", ["内部项目代号 ABCDEF"], "private_input"),
+        ("查询网页", "网页介绍", ["https://example.org/share?access=test-credential"], "private_input"),
+        ("查询网页", "网页介绍", ["http://192.168.0.2/records"], "private_input"),
+        ("查询金华新闻", "粤A·12345", ["金华新闻"], "private_input"),
     ],
 )
 @pytest.mark.asyncio
@@ -181,6 +266,105 @@ async def test_unresolved_or_sensitive_plans_do_not_reach_provider(monkeypatch, 
 
     assert result["status"] == status
     provider.search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_middleware_dispatches_before_answer_and_only_for_the_current_run():
+    model = _model("Node.js LTS version")
+    tool = search.build_public_web_search(model)
+    messages = [HumanMessage(content="联网查 Node.js 支持版本")]
+    middleware = search.PublicSearchMiddleware(model)
+    handler = AsyncMock()
+    request = SimpleNamespace(runtime=SimpleNamespace(context={"run_id": "run"}), tools=[tool], state={"messages": messages})
+    with search.public_search_scope(None, interactive=True):
+        await middleware.awrap_model_call(request, handler)
+    model.ainvoke.assert_not_awaited()
+    handler.reset_mock()
+    with search.public_search_scope(search.PublicSearchRun("run", messages[0].content, None, AsyncMock())):
+        response = await middleware.awrap_model_call(request, handler)
+        assert response.result[0].tool_calls[0]["name"] == "web_search"
+        assert "Node.js" not in str(response.result[0].tool_calls[0])
+        handler.assert_not_awaited()
+        await middleware.awrap_model_call(request, handler)
+    handler.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_award_follow_up_reserves_one_query_for_verified_formal_name_and_retries_once(monkeypatch):
+    subject = "旧称科技有限公司"
+    formal = "新名科技有限公司"
+
+    def notice(url, snippet, day):
+        return {"title": "项目公告", "url": f"https://example.gov.cn/{url}", "snippet": snippet, "publishedTime": day}
+
+    provider = SimpleNamespace(
+        search=AsyncMock(
+            side_effect=[
+                cleversee.PublicSearchTransportError("timeout", retryable=True),
+                [notice("alias", f"{formal}（曾用名：{subject}）", "2026-01-01")],
+                [
+                    notice("candidate", f"第一中标候选人：{subject}", "2026-09-10"),
+                    notice("older", f"中标单位：{subject}", "2025-12-10"),
+                    notice("other", "中标供应商：相似科技有限公司", "2026-01-10"),
+                ],
+                [notice("award", f"中标（成交）供应商名称：{formal}", "2026-01-15")],
+            ]
+        )
+    )
+    monkeypatch.setattr(search, "_format_current_date", lambda: "2026-12-11, Friday")
+    monkeypatch.setattr(search, "configured_cleversee_search", AsyncMock(return_value=provider))
+    model = _model(f"{subject} 中标公示", f"{subject} 政府采购 成交", award={"entity": subject})
+    current_question = "这家公司最近一年的中标情况"
+    runtime = SimpleNamespace(context={"run_id": "run"}, state={"messages": [HumanMessage(content=subject), HumanMessage(content=current_question)]})
+    publish = AsyncMock()
+    status = search.PublicSearchStatus("run", True, True, publish)
+    with search.public_search_scope(search.PublicSearchRun("run", current_question, None, AsyncMock()), status=status):
+        outcome = json.loads(await search.build_public_web_search(model).coroutine("厂商中标", runtime))
+
+    assert outcome["status"] == "matched"
+    assert [row["url"] for row in outcome["results"]] == ["https://example.gov.cn/award"]
+    assert provider.search.await_count == 4
+    assert provider.search.await_args_list[0] == provider.search.await_args_list[1]
+    assert provider.search.await_args.args[0].startswith(f"{formal} 2025-12-11 2026-12-11")
+    event = publish.await_args.args[0]
+    assert (event["query_count"], event["attempt_count"], event["retry_count"], event["result_count"]) == (3, 4, 1, 1)
+    assert subject not in str(publish.await_args_list)
+
+
+@pytest.mark.parametrize(("failure", "attempts"), [("provider_auth", 1), ("rate_limited", 1), ("timeout", 2), ("transport_unavailable", 2)])
+@pytest.mark.asyncio
+async def test_search_status_distinguishes_transport_failures(monkeypatch, failure, attempts):
+    provider = SimpleNamespace(search=AsyncMock(side_effect=cleversee.PublicSearchTransportError(failure, retryable=attempts == 2)))
+    monkeypatch.setattr(search, "configured_cleversee_search", AsyncMock(return_value=provider))
+    model = _model("Node.js release schedule")
+    status = search.PublicSearchStatus("run", True, True, AsyncMock())
+    runtime = SimpleNamespace(context={"run_id": "run"}, state={"messages": [HumanMessage(content="联网查 Node.js 版本")]})
+    with search.public_search_scope(search.PublicSearchRun("run", "联网查 Node.js 版本", None, AsyncMock()), status=status):
+        outcome = json.loads(await search.build_public_web_search(model).coroutine("公开资料检索", runtime))
+    assert outcome["status"] == status.reason == failure
+    assert status.phase == "blocked"
+    assert provider.search.await_count == attempts == status.attempt_count
+    assert status.retry_count == attempts - 1
+
+
+@pytest.mark.asyncio
+async def test_deadline_cancels_an_in_flight_search_without_starting_an_extra_query(monkeypatch):
+    async def slow_search(_query):
+        await asyncio.sleep(1)
+        raise AssertionError("The request should have been cancelled by the search deadline")
+
+    query = "Node.js LTS release schedule"
+    question = "联网查 Node.js 版本"
+    run = search.PublicSearchRun("run", question, None, AsyncMock())
+    provider = SimpleNamespace(search=AsyncMock(side_effect=slow_search))
+    monkeypatch.setattr(search, "configured_cleversee_search", AsyncMock(return_value=provider))
+    plan = await search._plan_queries(_model(query), question, [HumanMessage(content=question)])
+    run._plan = plan
+    run._deadline = search.monotonic() + 0.10
+    with search.public_search_scope(run):
+        outcome = await run.retrieve(_model(query), [], None)
+    assert outcome["status"] == "timeout"
+    provider.search.assert_awaited_once_with(query)
 
 
 @pytest.mark.asyncio

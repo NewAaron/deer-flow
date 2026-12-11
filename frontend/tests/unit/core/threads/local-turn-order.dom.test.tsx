@@ -21,6 +21,9 @@ const streamMockState = rs.hoisted(() => ({
     | ((data: unknown, options: { mutate: (updater: unknown) => void }) => void)
     | undefined,
   onCustomEvent: undefined as ((event: unknown) => void) | undefined,
+  onCreated: undefined as
+    | ((run: { run_id: string; thread_id: string }) => void)
+    | undefined,
   stop: rs.fn(async () => undefined),
   submit: rs.fn(async () => undefined),
 }));
@@ -34,11 +37,13 @@ rs.mock("@langchain/langgraph-sdk/react", () => ({
       options: { mutate: (updater: unknown) => void },
     ) => void;
     onCustomEvent?: (event: unknown) => void;
+    onCreated?: (run: { run_id: string; thread_id: string }) => void;
   }) => {
     streamMockState.onFinish = options.onFinish;
     streamMockState.onError = options.onError;
     streamMockState.onUpdateEvent = options.onUpdateEvent;
     streamMockState.onCustomEvent = options.onCustomEvent;
+    streamMockState.onCreated = options.onCreated;
     return {
       isLoading: streamMockState.isLoading,
       messages: streamMockState.messages,
@@ -163,6 +168,7 @@ beforeEach(() => {
   streamMockState.onError = undefined;
   streamMockState.onUpdateEvent = undefined;
   streamMockState.onCustomEvent = undefined;
+  streamMockState.onCreated = undefined;
   streamMockState.stop.mockClear();
   streamMockState.submit.mockClear();
 });
@@ -201,6 +207,7 @@ function checkpointMessages(): Message[] {
 }
 
 async function renderSeededThread(options?: {
+  allowWebSearch?: boolean;
   threadId?: string;
   isMock?: boolean;
   historyRows?: () => RunMessage[];
@@ -218,6 +225,7 @@ async function renderSeededThread(options?: {
   const hook = renderHook(
     ({ currentThreadId }: { currentThreadId?: string } = {}) =>
       useThreadStream({
+        allowWebSearch: options?.allowWebSearch,
         context: DEFAULT_LOCAL_SETTINGS.context,
         isMock: options?.isMock ?? false,
         threadId: currentThreadId ?? threadId,
@@ -741,6 +749,106 @@ test("does not move a later externally submitted answer ahead of the retained lo
     "remote-human",
     "remote-answer",
   ]);
+});
+
+const clarificationResponse = {
+  version: 1,
+  kind: "human_input_response",
+  source: "ask_clarification",
+  request_id: "clarification:call-1",
+  response_kind: "text",
+  value: "The public transport policy",
+} as const;
+
+test.each([
+  ["authorized clarification card", true, true, clarificationResponse, true],
+  ["disabled permission", false, true, clarificationResponse, undefined],
+  ["framework message", true, false, undefined, undefined],
+  ["metadata alone", true, false, clarificationResponse, undefined],
+  [
+    "invalid clarification reply",
+    true,
+    true,
+    { source: "ask_clarification" },
+    undefined,
+  ],
+  [
+    "another human-input source",
+    true,
+    true,
+    { ...clarificationResponse, source: "mcp_task" },
+    undefined,
+  ],
+] as const)(
+  "uses current search permission for a hidden submit: %s",
+  async (_case, allowWebSearch, fromHumanInputCard, response, expected) => {
+    const { result } = await renderSeededThread({ allowWebSearch });
+    const options = {
+      fromHumanInputCard,
+      additionalKwargs: {
+        hide_from_ui: true,
+        human_input_response: response,
+      },
+    };
+
+    await act(async () => {
+      await result.current.sendMessage(
+        "thread-1",
+        { files: [], text: "My clarification response" },
+        { allow_web_search: true },
+        options,
+      );
+    });
+
+    const submitCalls = streamMockState.submit.mock.calls as unknown as Array<
+      [unknown, { context: Record<string, unknown> }]
+    >;
+    expect(
+      submitCalls.map(([, { context }]) => context.allow_web_search),
+    ).toEqual([expected]);
+  },
+);
+
+test("keeps the latest live search revision within its submitted conversation", async () => {
+  const { result, rerender } = await renderSeededThread();
+  const finished = {
+    type: "public_search_status",
+    run_id: "run-search",
+    revision: 3,
+    requested: true,
+    authorized: true,
+    phase: "finished",
+    reason: "matched",
+    provider: "cleversee",
+    query_count: 1,
+    attempt_count: 1,
+    retry_count: 0,
+    result_count: 2,
+  };
+  act(() => {
+    streamMockState.onCreated?.({
+      thread_id: "thread-1",
+      run_id: finished.run_id,
+    });
+    streamMockState.onCustomEvent?.(finished);
+    streamMockState.onCustomEvent?.({
+      ...finished,
+      revision: 2,
+      phase: "searching",
+      reason: null,
+      result_count: 0,
+    });
+  });
+  expect(
+    result.current.publicSearch.liveStatuses?.get(finished.run_id),
+  ).toEqual(finished);
+
+  act(() => streamMockState.onCustomEvent?.({ type: "stream_replay_gap" }));
+  expect(result.current.publicSearch.liveStatuses).toBeUndefined();
+
+  rerender({ currentThreadId: "thread-2" });
+  act(() => streamMockState.onCustomEvent?.(finished));
+  expect(result.current.publicSearch.liveStatuses).toBeUndefined();
 });
 
 test("hidden human-input reply never borrows an older visible human as its turn anchor", async () => {

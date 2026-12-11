@@ -26,6 +26,13 @@ local relay, run `node scripts/cleversee_mcp_relay.cjs` on the host and set
 This setting applies to the official CleverSee connection. TLS still terminates
 at CleverSee.
 
+In the CVCI chat, **Allow web search** applies to the next submission, including
+clarification replies and regenerated answers. The assistant can carry a public
+subject forward from earlier turns and searches before answering explicit or
+time-sensitive public requests when permission is enabled. Each answer shows the
+recorded permission, search outcome, and number of attempts. To retain this record
+across Gateway restarts, use `run_events.backend: db`.
+
 English | [中文](./README_zh.md) | [日本語](./README_ja.md) | [Français](./README_fr.md) | [Русский](./README_ru.md) | [Português](./README_pt.md) | [한국어](./README_ko.md)
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](./backend/pyproject.toml)

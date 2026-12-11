@@ -20,6 +20,41 @@ CLEVERSEE_SERVER = "cleversee"
 CLEVERSEE_HOST = "iqs-mcp.aliyuncs.com"
 CLEVERSEE_URL = f"https://{CLEVERSEE_HOST}/mcp-servers/iqs-mcp-server-unifiedsearch"
 CLEVERSEE_TOOL = "cnlitebasic_search"
+
+
+class PublicSearchTransportError(ToolException):
+    """A public search transport failure with a safe diagnostic category."""
+
+    def __init__(self, reason: str = "transport_unavailable", *, retryable: bool = False):
+        self.reason = reason
+        self.retryable = retryable
+        super().__init__(reason)
+
+
+def search_transport_error(error: BaseException) -> PublicSearchTransportError:
+    errors = error.exceptions if isinstance(error, BaseExceptionGroup) else (error,)
+    retryable = False
+    timed_out = False
+    for item in errors:
+        if isinstance(item, BaseExceptionGroup):
+            failure = search_transport_error(item)
+            if failure.reason in {"provider_auth", "rate_limited"}:
+                return failure
+            retryable |= failure.retryable
+            timed_out |= failure.reason == "timeout"
+        elif isinstance(item, httpx.HTTPStatusError):
+            status = item.response.status_code
+            if status in {401, 403}:
+                return PublicSearchTransportError("provider_auth")
+            if status == 429:
+                return PublicSearchTransportError("rate_limited")
+            retryable |= status in {502, 503, 504}
+        else:
+            timed_out |= isinstance(item, (TimeoutError, httpx.TimeoutException))
+            retryable |= timed_out or isinstance(item, (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError))
+    return PublicSearchTransportError("timeout" if timed_out else "transport_unavailable", retryable=retryable)
+
+
 _MARKDOWN_LINK = re.compile(r"\[([^\]\n]{1,300})\]\((https?://[^\s)]+)\)", re.IGNORECASE)
 _MARKDOWN_FIELD = re.compile(r"^[-*]\s*(?:\*\*)?([^:*：]{1,24})(?:\*\*)?\s*[:：]\s*(.*)$")
 _BARE_URL = re.compile(r"^<?(https?://[^\s>]+)>?$", re.IGNORECASE)
@@ -134,20 +169,36 @@ class CleverSeeSearch:
         _relay_url()
         return cls(key)
 
-    async def search(self, query: str) -> list[dict]:
+    async def _call(self, query: str | None):
         try:
             async with (
-                asyncio.timeout(12),
+                asyncio.timeout(10 if query is not None else 4),
                 cleversee_httpx_client(headers={"X-API-Key": self.key}) as http_client,
                 streamable_http_client(CLEVERSEE_URL, http_client=http_client) as (incoming, outgoing, _),
                 ClientSession(incoming, outgoing) as session,
             ):
                 await session.initialize()
-                response = await session.call_tool(CLEVERSEE_TOOL, arguments={"query": query})
-        except Exception:
-            raise ToolException("CleverSee 公网搜索暂不可用，请稍后再试。") from None
+                if query is None:
+                    tools = await session.list_tools()
+                    return any(entry.name == CLEVERSEE_TOOL for entry in tools.tools)
+                return await session.call_tool(CLEVERSEE_TOOL, arguments={"query": query})
+        except Exception as exc:
+            raise search_transport_error(exc) from None
+
+    async def probe(self) -> bool:
+        """Check MCP connectivity and tool discovery without executing a search."""
+        return await self._call(None)
+
+    async def search(self, query: str) -> list[dict]:
+        response = await self._call(query)
         if response.isError:
-            raise ToolException("CleverSee 公网搜索失败，请稍后再试。")
+            payload = response.structuredContent
+            code = payload.get("status", payload.get("code")) if isinstance(payload, Mapping) else None
+            if code in (401, 403, "401", "403"):
+                raise PublicSearchTransportError("provider_auth")
+            if code in (429, "429"):
+                raise PublicSearchTransportError("rate_limited")
+            raise PublicSearchTransportError()
         payload = response.structuredContent
         if isinstance(payload, Mapping):
             rows = payload.get("results", payload.get("pageItems"))

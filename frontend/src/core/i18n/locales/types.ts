@@ -1,5 +1,12 @@
 import type { LucideIcon } from "lucide-react";
 
+import type {
+  PublicSearchHealth,
+  PublicSearchPhase,
+  PublicSearchProvider,
+  PublicSearchReason,
+} from "@/core/threads/public-search";
+
 export interface Translations {
   // Locale meta
   locale: {
@@ -353,6 +360,23 @@ export interface Translations {
   };
 
   // Input Box
+  publicSearch: {
+    authorized: string;
+    requested: string;
+    label: string;
+    unrecorded: string;
+    unavailable: string;
+    phases: Record<PublicSearchPhase, string>;
+    reasons: Record<PublicSearchReason, string>;
+    providers: Record<PublicSearchProvider, string>;
+    health: Record<PublicSearchHealth, string>;
+    counts: (
+      queries: number,
+      attempts: number,
+      retries: number,
+      results: number,
+    ) => string;
+  };
   inputBox: {
     mentionPicker: string;
     mentionSearch: string;

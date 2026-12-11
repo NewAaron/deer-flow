@@ -4,6 +4,11 @@
 
 The LangGraph backend provides sandbox execution, persistent memory, subagent delegation, and extensible tools, isolated per thread.
 
+For CVCI chat, run admission snapshots `context.allow_web_search`. The lead-agent
+middleware plans from sanitized user turns and schedules the deployment-owned
+public search tool before answering. Its per-run status uses custom SSE and the
+`run.public_search` event. Keep this status free of input text and credentials.
+
 Service roles and ports: [root service topology](../AGENTS.md#service-topology).
 
 **Runtime**:

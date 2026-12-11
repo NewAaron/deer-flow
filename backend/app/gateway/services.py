@@ -115,7 +115,7 @@ from deerflow.sandbox.lease import SANDBOX_SERVER_OWNED_CONTEXT_KEYS
 from deerflow.scheduler.runtime import scheduler_tools_enabled
 from deerflow.scheduler.schedules import validate_timezone
 from deerflow.subagents.status_contract import SUBAGENT_ACCEPTANCE_VERDICT_KEY, SUBAGENT_RECEIPT_VERDICT_KEY, SUBAGENT_TOOL_RECEIPTS_KEY
-from deerflow.tools.cvci_web_search import PublicSearchRun, SearchBroker, configured_cleversee_search, public_search_scope, public_search_text
+from deerflow.tools.cvci_web_search import PublicSearchRun, PublicSearchStatus, SearchBroker, public_search_scope, public_search_text
 from deerflow.trace_context import DEERFLOW_TRACE_METADATA_KEY, ensure_trace_context, ensure_trace_id
 from deerflow.utils.assembly_io import run_assembly
 from deerflow.utils.file_io import await_drained
@@ -2597,12 +2597,47 @@ async def start_run(
                 elif isinstance(original, list):
                     human_text = "\n".join(block["text"] for block in original if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str))
             search_run = None
-            interactive_search = cvci_ticket_provider is not None and scope_assistant_id == _DEFAULT_ASSISTANT_ID and resolve_run_interaction_policy(config).allows_clarification
-            if interactive_search and body_context.get("allow_web_search") is True and is_genuine_user_message(current_human_message):
+            search_status = None
+            interactive_search = cvci_interactive and scope_assistant_id == _DEFAULT_ASSISTANT_ID and resolve_run_interaction_policy(config).allows_clarification
+            requested_search = body_context.get("allow_web_search") is True
+            genuine_turn = is_genuine_user_message(current_human_message)
+            if interactive_search and requested_search and cvci_ticket_provider is not None and genuine_turn:
                 search_text = public_search_text(human_text, current_human_message.additional_kwargs)
-                if search_text is not None and await configured_cleversee_search() is not None:
+                if search_text is not None:
                     search_broker = await asyncio.to_thread(SearchBroker.from_environment)
                     search_run = PublicSearchRun(record.run_id, search_text, search_broker, cvci_ticket_provider)
+            if interactive_search:
+                from deerflow.runtime.events.catalog import RUN_PUBLIC_SEARCH_EVENT
+
+                async def publish_search_status(payload: dict) -> None:
+                    if record.ownership_lost:
+                        return
+                    try:
+                        async with asyncio.timeout(1):
+                            await request.app.state.run_event_store.put(
+                                thread_id=thread_id,
+                                run_id=record.run_id,
+                                event_type=RUN_PUBLIC_SEARCH_EVENT.event_type,
+                                category=RUN_PUBLIC_SEARCH_EVENT.category,
+                                content=payload,
+                            )
+                    except Exception:
+                        logger.warning("Could not record public search status; run_id=%s", record.run_id)
+                    try:
+                        async with asyncio.timeout(1):
+                            await bridge.publish(record.run_id, "custom", payload)
+                    except Exception:
+                        logger.warning("Could not publish public search status; run_id=%s", record.run_id)
+
+                search_status = PublicSearchStatus(record.run_id, requested_search, search_run is not None, publish_search_status)
+                if search_run is not None:
+                    await search_status.change("authorized")
+                elif not requested_search:
+                    await search_status.change("blocked", "off")
+                elif cvci_ticket_provider is None:
+                    await search_status.change("blocked", "session_required")
+                else:
+                    await search_status.change("blocked", "local_only" if human_text.strip() and genuine_turn else "missing_subject")
             if body_context.get("allow_web_search") is True:
                 logger.info(
                     "CVCI public search admission: run_id=%s browser_session=%s interactive_search=%s visible_user_turn=%s admitted=%s",
@@ -2630,7 +2665,7 @@ async def start_run(
                 except Exception:
                     logger.warning("Scheduler tool capability is unavailable for this run", exc_info=True)
             execution_context = replace(run_ctx, scheduler_capability=scheduler_capability) if scheduler_capability is not None else run_ctx
-            with trusted_mcp_ticket_scope(cvci_ticket_provider), public_search_scope(search_run, interactive=interactive_search):
+            with trusted_mcp_ticket_scope(cvci_ticket_provider), public_search_scope(search_run, interactive=interactive_search, status=search_status):
                 await run_agent(
                     bridge,
                     run_mgr,

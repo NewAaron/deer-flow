@@ -7,6 +7,10 @@ request, while startup-scoped capabilities report the runtime that actually
 started.
 """
 
+import asyncio
+from time import monotonic
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
@@ -18,10 +22,11 @@ from app.gateway.routers.thread_activity import thread_activity_available
 from app.gateway.run_models import MAX_CONVERSATION_REFERENCES
 from deerflow.config.app_config import AppConfig
 from deerflow.knowledge.providers import get_knowledge_capabilities
+from deerflow.mcp.cleversee import PublicSearchTransportError
 from deerflow.mcp.trusted_auth import cvci_oidc_enabled
 from deerflow.scheduler.runtime import scheduler_tools_enabled
 from deerflow.subagents.capacity import configured_subagent_max_running
-from deerflow.tools.cvci_web_search import configured_cleversee_search
+from deerflow.tools.cvci_web_search import SearchBroker, configured_cleversee_search
 
 router = APIRouter(prefix="/api", tags=["features"])
 
@@ -91,10 +96,19 @@ class AssistantDisplayFeature(BaseModel):
     show_reasoning: bool = Field(..., description="Whether the chat UI displays model reasoning")
 
 
+SearchHealth = Literal["ready", "unavailable", "unconfigured", "unknown", "auth_error", "rate_limited"]
+
+
+class WebSearchHealth(BaseModel):
+    cleversee: SearchHealth
+    official_bridge: SearchHealth
+
+
 class WebSearchFeature(BaseModel):
     """Availability of public web search in the CVCI chat."""
 
     available: bool = Field(..., description="Whether the platform search provider has credentials")
+    health: WebSearchHealth = Field(default_factory=lambda: WebSearchHealth(cleversee="unknown", official_bridge="unknown"))
 
 
 class FeaturesResponse(BaseModel):
@@ -163,7 +177,38 @@ async def _web_search_feature(request: Request) -> WebSearchFeature | None:
         return None
     if get_cvci_authorization(request) is None or read_session_reference(request) is None:
         return WebSearchFeature(available=False)
-    return WebSearchFeature(available=await configured_cleversee_search() is not None)
+    provider, broker = await asyncio.gather(configured_cleversee_search(), asyncio.to_thread(SearchBroker.from_environment))
+    # Store only health and the identity of the current configuration. A
+    # credential change invalidates the cached probe immediately.
+    signature = (hash(provider), hash(broker)) if all(item is None or getattr(type(item), "__hash__", None) for item in (provider, broker)) else None
+    cached = getattr(request.app.state, "web_search_health_cache", None)
+    now = monotonic()
+    if signature is not None and cached and cached[0] == signature and cached[1] > now:
+        health = cached[2]
+    else:
+        cleversee, official_bridge = await asyncio.gather(
+            _probe_search_health(provider, "probe"),
+            _probe_search_health(broker, "available"),
+        )
+        health = WebSearchHealth(cleversee=cleversee, official_bridge=official_bridge)
+        request.app.state.web_search_health_cache = (signature, now + 15, health)
+    return WebSearchFeature(available=provider is not None, health=health)
+
+
+async def _probe_search_health(connection, method: str) -> SearchHealth:
+    if connection is None:
+        return "unconfigured"
+    try:
+        async with asyncio.timeout(4):
+            return "ready" if await getattr(connection, method)() else "unavailable"
+    except PublicSearchTransportError as exc:
+        if exc.reason == "provider_auth":
+            return "auth_error"
+        if exc.reason == "rate_limited":
+            return "rate_limited"
+        return "unavailable"
+    except Exception:
+        return "unavailable"
 
 
 async def _show_reasoning(request: Request) -> bool:

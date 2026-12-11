@@ -2195,6 +2195,9 @@ async def run_agent(
 
                 terminal_stream_authorized = not record.ownership_lost and record.status not in (RunStatus.pending, RunStatus.running) and getattr(record, "terminal_status_persisted", True)
                 if terminal_stream_authorized:
+                    from deerflow.tools.cvci_web_search import finish_public_search
+
+                    await finish_public_search(run_id, cancelled=record.status != RunStatus.success)
                     if terminal_error_frame is not None:
                         await bridge.publish(
                             run_id,

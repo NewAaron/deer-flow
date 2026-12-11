@@ -72,6 +72,32 @@
   },
   "events": [
     {
+      "event_type": "run.public_search",
+      "category": "trace",
+      "producer": "Gateway public search admission and trusted search tool",
+      "content_schema": {
+        "type": "object",
+        "required": ["type", "run_id", "revision", "requested", "authorized", "phase", "reason", "provider", "query_count", "attempt_count", "retry_count", "result_count"],
+        "properties": {
+          "type": {"const": "public_search_status"},
+          "run_id": {"type": "string"},
+          "revision": {"type": "integer", "minimum": 1},
+          "requested": {"type": "boolean"},
+          "authorized": {"type": "boolean"},
+          "phase": {"enum": ["not_requested", "authorized", "clarifying", "searching", "finished", "blocked"]},
+          "reason": {"enum": [null, "off", "not_needed", "local_only", "session_required", "unconfigured", "missing_subject", "private_input", "planning_failed", "transport_unavailable", "timeout", "provider_auth", "rate_limited", "budget_exhausted", "no_match", "no_verifiable_award", "matched", "cancelled"]},
+          "provider": {"enum": [null, "cleversee", "official_bridge"]},
+          "query_count": {"type": "integer", "minimum": 0, "maximum": 3},
+          "attempt_count": {"type": "integer", "minimum": 0, "maximum": 4},
+          "retry_count": {"type": "integer", "minimum": 0, "maximum": 1},
+          "result_count": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      },
+      "metadata_schema": {"type": "object", "additionalProperties": false},
+      "notes": "The same content is also emitted as a custom SSE payload. Keep the highest revision per run. Events carry no search keywords, source content, or credentials."
+    },
+    {
       "event_type": "run.start",
       "category": "trace",
       "producer": "RunJournal.on_chain_start(parent_run_id=None)",

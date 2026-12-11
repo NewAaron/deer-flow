@@ -1,10 +1,11 @@
 import { fetch } from "@/core/api/fetcher";
 import { getBackendBaseURL } from "@/core/config";
+import type { PublicSearchFeature } from "@/core/threads/public-search";
 
 export interface FeaturesResponse {
   agents_api: { enabled: boolean };
   assistant_display?: { show_reasoning: boolean };
-  web_search?: { available: boolean } | null;
+  web_search?: PublicSearchFeature | null;
   browser_control?: { enabled: boolean };
   mcp_tasks?: { enabled: boolean };
   subagent_batches?: {

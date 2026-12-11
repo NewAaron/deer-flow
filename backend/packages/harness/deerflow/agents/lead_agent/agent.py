@@ -1339,7 +1339,7 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
     is_webhook_channel = channel_name in _WEBHOOK_CHANNELS
     extra_tools = [update_agent] if agent_name and not is_webhook_channel else []
     from deerflow.agents.cvci_maps import AMAP_DISPLAY_NOTICE, answer_maps_enabled, cvci_maps_enabled
-    from deerflow.tools.cvci_web_search import build_public_web_search, public_search_input_notice, public_search_interactive
+    from deerflow.tools.cvci_web_search import PublicSearchMiddleware, build_public_web_search, public_search_input_notice, public_search_interactive
 
     web_map_chat = interaction_policy.allows_clarification and not channel_name and not cfg.get("is_subagent")
     trajectory_maps = cvci_maps_enabled()
@@ -1401,6 +1401,7 @@ def _assemble_lead_agent(config: RunnableConfig, *, app_config: AppConfig) -> Le
         config,
         model_name=model_name,
         agent_name=agent_name,
+        custom_middlewares=[PublicSearchMiddleware(chat_model)] if main_web_chat and public_search_interactive() else None,
         available_skills=available_skills,
         memory_enabled=memory_enabled,
         app_config=resolved_app_config,

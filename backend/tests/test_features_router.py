@@ -151,16 +151,24 @@ def test_cvci_reasoning_visibility_reads_current_config_and_fails_closed(monkeyp
 def test_cvci_search_availability_requires_a_browser_session(monkeypatch) -> None:
     monkeypatch.setenv("DEER_FLOW_CVCI_OIDC_ENABLED", "1")
     app = _app_with_config(agents_api_enabled=True)
-    status = AsyncMock(return_value=object())
+    public_probe = AsyncMock(return_value=True)
+    bridge_probe = AsyncMock(side_effect=features.PublicSearchTransportError("provider_auth"))
+    status = AsyncMock(return_value=SimpleNamespace(probe=public_probe))
     app.state.cvci_authorization = SimpleNamespace(show_reasoning=AsyncMock(return_value=False))
     monkeypatch.setattr(features, "configured_cleversee_search", status)
+    monkeypatch.setattr(features.SearchBroker, "from_environment", lambda: SimpleNamespace(available=bridge_probe))
     with TestClient(app) as client:
-        assert client.get("/api/features").json()["web_search"] == {"available": False}
+        assert client.get("/api/features").json()["web_search"] == {"available": False, "health": {"cleversee": "unknown", "official_bridge": "unknown"}}
         status.assert_not_called()
+        bridge_probe.assert_not_called()
         monkeypatch.setattr(features, "read_session_reference", lambda request: object())
-        assert client.get("/api/features").json()["web_search"] == {"available": True}
+        assert client.get("/api/features").json()["web_search"] == {"available": True, "health": {"cleversee": "ready", "official_bridge": "auth_error"}}
+        public_probe.assert_awaited_once_with()
+        bridge_probe.assert_awaited_once_with()
+        public_probe.side_effect = features.PublicSearchTransportError("rate_limited")
+        assert client.get("/api/features").json()["web_search"] == {"available": True, "health": {"cleversee": "rate_limited", "official_bridge": "auth_error"}}
         status.return_value = None
-        assert client.get("/api/features").json()["web_search"] == {"available": False}
+        assert client.get("/api/features").json()["web_search"] == {"available": False, "health": {"cleversee": "unconfigured", "official_bridge": "auth_error"}}
 
 
 def test_features_reports_conversation_references_when_the_tool_is_configured() -> None:

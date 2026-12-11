@@ -79,6 +79,10 @@ import {
   useThreadTokenUsage,
 } from "@/core/threads/hooks";
 import {
+  hasPublicSearchPermission,
+  type PublicSearchPermissionScope,
+} from "@/core/threads/public-search";
+import {
   selectContextUsage,
   threadTokenUsageToTokenUsage,
 } from "@/core/threads/token-usage";
@@ -94,6 +98,7 @@ import { useThreadChat } from "./use-thread-chat";
 export default function ChatPage() {
   const { t, locale } = useI18n();
   const { user } = useAuth();
+  const userId = user?.id;
   const canStopStreaming = hasPermission(user, PERMISSIONS.RUNS_CANCEL);
   const canCreateRuns = hasPermission(user, PERMISSIONS.RUNS_CREATE);
   const router = useRouter();
@@ -171,7 +176,13 @@ export default function ChatPage() {
   const [knowledgeScope, setKnowledgeScope] =
     useState<KnowledgeScopeSelection | null>(null);
   const previousConversationRef = useRef({ threadId, isNewThread });
-  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [webSearchIntent, setWebSearchIntent] =
+    useState<PublicSearchPermissionScope | null>(null);
+  const webSearchEnabled = hasPublicSearchPermission(
+    webSearchIntent,
+    userId,
+    threadId,
+  );
   const { data: webSearchFeature } = useQuery({
     queryKey: ["features", "web_search", user?.id],
     queryFn: async ({ signal }) =>
@@ -180,10 +191,12 @@ export default function ChatPage() {
     retry: false,
   });
 
-  useEffect(() => setWebSearchEnabled(false), [user?.id]);
   useEffect(() => {
-    if (!webSearchFeature?.available) setWebSearchEnabled(false);
-  }, [webSearchFeature?.available]);
+    // A draft keeps its ID when the first run creates the conversation.
+    setWebSearchIntent((intent) =>
+      hasPublicSearchPermission(intent, userId, threadId) ? intent : null,
+    );
+  }, [threadId, userId]);
 
   useEffect(() => {
     setKnowledgeScope((current) => {
@@ -201,7 +214,6 @@ export default function ChatPage() {
       const isNewThreadRouteReplacement = previous.isNewThread && !isNewThread;
       if (!isNewThreadRouteReplacement) {
         setKnowledgeScope(selectorVisible ? ALL_KNOWLEDGE_SCOPE : null);
-        setWebSearchEnabled(false);
       }
     }
     previousConversationRef.current = { threadId, isNewThread };
@@ -225,11 +237,12 @@ export default function ChatPage() {
     isHistoryLoading,
     hasMoreHistory,
     loadMoreHistory,
+    publicSearch,
   } = useThreadStream({
     threadId: isNewThread ? undefined : threadId,
     displayThreadId: threadId,
     context: settings.context,
-    allowWebSearch: webSearchFeature?.available === true && webSearchEnabled,
+    allowWebSearch: webSearchEnabled,
     isMock,
     // onSend only animates the UI; do NOT flip `isNewThread` here — the
     // LangGraph SDK eagerly fetches /history the moment it receives a
@@ -493,6 +506,7 @@ export default function ChatPage() {
         },
         undefined,
         {
+          fromHumanInputCard: Boolean(user?.id),
           additionalKwargs: {
             hide_from_ui: true,
             human_input_response: response,
@@ -507,7 +521,7 @@ export default function ChatPage() {
       );
       return sent;
     },
-    [currentKnowledgeScopeSnapshot, sendMessage, threadId],
+    [currentKnowledgeScopeSnapshot, sendMessage, threadId, user?.id],
   );
   const handleStop = useCallback(async () => {
     await thread.stop();
@@ -684,6 +698,9 @@ export default function ChatPage() {
                   testId="main-message-list"
                   threadId={threadId}
                   thread={thread}
+                  publicSearch={
+                    webSearchFeature && !isMock ? publicSearch : undefined
+                  }
                   scheduledTaskEvents={scheduledTaskEvents.data}
                   enableConversationOutline
                   paddingBottom={MESSAGE_LIST_DEFAULT_PADDING_BOTTOM}
@@ -803,7 +820,13 @@ export default function ChatPage() {
                           ? {
                               available: webSearchFeature.available,
                               enabled: webSearchEnabled,
-                              onChange: setWebSearchEnabled,
+                              health: webSearchFeature.health,
+                              onChange: (enabled) =>
+                                setWebSearchIntent(
+                                  enabled && userId
+                                    ? { userId, threadId }
+                                    : null,
+                                ),
                             }
                           : undefined
                       }

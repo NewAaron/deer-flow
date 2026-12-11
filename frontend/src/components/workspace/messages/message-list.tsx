@@ -103,6 +103,7 @@ import {
   findSubtaskResultMessage,
 } from "@/core/tasks/subtask-render";
 import type { AgentThreadState } from "@/core/threads";
+import type { PublicSearchStatus } from "@/core/threads/public-search";
 import { cn } from "@/lib/utils";
 
 import { ArtifactFileList } from "../artifacts/artifact-file-list";
@@ -133,6 +134,10 @@ import {
   MessageTokenUsageDebugList,
   MessageTokenUsageList,
 } from "./message-token-usage";
+import {
+  PublicSearchHistoryWarmup,
+  PublicSearchRunStatus,
+} from "./public-search-run-status";
 import { RunActivity, RunDuration } from "./run-duration";
 import { ScheduledRunPrompt } from "./scheduled-run-prompt";
 import { ScheduledTaskCard } from "./scheduled-task-card";
@@ -352,6 +357,7 @@ export function MessageList({
   initialScroll = "smooth",
   resizeScroll = "smooth",
   scheduledTaskEvents,
+  publicSearch,
 }: {
   archiveDownloadsEnabled?: boolean;
   className?: string;
@@ -391,6 +397,10 @@ export function MessageList({
   resizeScroll?: ConversationProps["resize"];
   /** Lifecycle events of schedules created in this chat, one line each. */
   scheduledTaskEvents?: readonly ScheduledTaskEvent[];
+  publicSearch?: {
+    activeRunId?: string;
+    liveStatuses?: ReadonlyMap<string, PublicSearchStatus>;
+  };
 }) {
   const { t } = useI18n();
   const showReasoning = useContext(AssistantReasoningVisibilityContext);
@@ -426,6 +436,40 @@ export function MessageList({
     return byMessage;
   }, [messages, readMessageKnowledgeSources]);
   const groupedMessages = useStableMessageGroups(messages, thread.isLoading);
+  const showPublicSearch = publicSearch !== undefined;
+  const activePublicSearchRunId = publicSearch?.activeRunId;
+  const publicSearchRunsByGroup = useMemo(() => {
+    const groupByRunId = new Map<string, number>();
+    if (showPublicSearch) {
+      groupedMessages.forEach((group, index) => {
+        if (group.type === "human") return;
+        for (const message of group.messages) {
+          const runId = getMessageRunId(message);
+          if (runId) groupByRunId.set(runId, index);
+        }
+      });
+      if (
+        activePublicSearchRunId &&
+        groupedMessages.length > 0 &&
+        !groupByRunId.has(activePublicSearchRunId)
+      ) {
+        groupByRunId.set(activePublicSearchRunId, groupedMessages.length - 1);
+      }
+    }
+    const runsByGroup = new Map<number, string[]>();
+    let latestRunId: string | undefined;
+    let latestGroup = -1;
+    for (const [runId, index] of groupByRunId) {
+      const groupRunIds = runsByGroup.get(index) ?? [];
+      groupRunIds.push(runId);
+      runsByGroup.set(index, groupRunIds);
+      if (index >= latestGroup) {
+        latestRunId = runId;
+        latestGroup = index;
+      }
+    }
+    return { runsByGroup, latestRunId };
+  }, [activePublicSearchRunId, groupedMessages, showPublicSearch]);
   // Schedule event lines sit at the end of the turn they followed.
   const placedTaskEvents = useMemo(
     () =>
@@ -1250,6 +1294,12 @@ export function MessageList({
             hasMore={hasMoreHistory}
             loadMore={loadMoreHistory}
           />
+          {publicSearchRunsByGroup.latestRunId && (
+            <PublicSearchHistoryWarmup
+              threadId={threadId}
+              runId={publicSearchRunsByGroup.latestRunId}
+            />
+          )}
           <VirtualMessageList
             ref={virtualMessageListRef}
             groups={groupedMessages}
@@ -1258,12 +1308,26 @@ export function MessageList({
               conversationOutlineEnabled ? handleActiveGroupChange : undefined
             }
             renderAfterGroup={
-              placedTaskEvents
-                ? (groupIndex) =>
-                    renderTaskEventLines(
-                      placedTaskEvents.afterGroup.get(groupIndex),
-                      "mt-8",
-                    )
+              placedTaskEvents || showPublicSearch
+                ? (groupIndex) => (
+                    <>
+                      {publicSearchRunsByGroup.runsByGroup
+                        .get(groupIndex)
+                        ?.map((runId) => (
+                          <PublicSearchRunStatus
+                            key={runId}
+                            threadId={threadId}
+                            runId={runId}
+                            live={publicSearch?.liveStatuses?.get(runId)}
+                            active={runId === activePublicSearchRunId}
+                          />
+                        ))}
+                      {renderTaskEventLines(
+                        placedTaskEvents?.afterGroup.get(groupIndex),
+                        "mt-8",
+                      )}
+                    </>
+                  )
                 : undefined
             }
             renderGroup={(group, groupIndex) => {

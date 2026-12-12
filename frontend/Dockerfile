@@ -31,6 +31,8 @@ EXPOSE 3000
 # ── Builder: install + compile Next.js ───────────────────────────────────────
 FROM base AS builder
 RUN cd /app/frontend && pnpm install --frozen-lockfile
+# Type checking includes frontend tests that import the packaged video UI.
+COPY backend/extensions/sources/deerflow-extension-cvci-passage-video /app/backend/extensions/sources/deerflow-extension-cvci-passage-video
 # Skip env validation — runtime vars are injected by nginx/container
 # App version stamp for the About page. Nightly CI passes
 # APP_VERSION=<base>-nightly.<date>-<sha>; release/local builds leave it empty

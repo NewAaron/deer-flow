@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "entry": "static/index.mjs",
+  "files": [
+    "static/index.mjs",
+    "static/model.mjs",
+    "static/style.css",
+    "static/hls.light.mjs",
+    "static/hls-license.json"
+  ]
+}

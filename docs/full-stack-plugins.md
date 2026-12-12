@@ -3,7 +3,7 @@
 A deployment-installed Python extension can register a `PluginContribution` with
 optional browser code, authenticated backend actions and model tools. This extends
 the existing `install(registry, config)` workflow. MCP and Skills keep their existing
-APIs and lifecycles. Public contracts live in `deerflow_extension_api` (0.2.7).
+APIs and lifecycles. Public contracts live in `deerflow_extension_api` (0.2.11).
 
 Backend actions and model tools may use the optional host-bound
 `context.agent_runs` capability to create, continue, inspect, resume, and cancel
@@ -27,6 +27,35 @@ combines a catalog contribution with public middleware hooks to shorten old read
 tool results. It requires deployment opt-in and a separate Jev API key.
 
 ## Registration and execution
+
+### Optional tool result cards
+
+Browser API v1 optionally declares `toolResultCards`: each declaration contains
+an `id`, exact canonical `toolNames`, optional `threadRequests`, and
+`mount(root, context) -> { dispose() }`. The host recognizes a ToolMessage's
+`additional_kwargs.deerflow_tool_card` version 1 envelope only when its installed
+namespace and exact tool name match. Its bounded payload is display metadata;
+never put temporary playback addresses or credentials in messages/artifacts.
+Existing modules without the declaration behave unchanged.
+
+Since extension-api 0.2.11, middleware at `TOOL_VISIBLE` or `TOOL_RAW` may
+explicitly opt into `MiddlewarePlacement(..., tool_result_projection=True)`.
+After exactly one downstream call it may project text/card display metadata,
+clear the artifact, and return declared bounded `private_tool_card_*` dictionaries.
+Tool identity/status and graph control flow remain unchanged; invalid projections
+fall back to the captured downstream result without repeating the call. The
+default observational middleware behavior is unchanged. Private card fields are
+rejected in external state writes and omitted from client state and journal views.
+
+The context includes the current thread, locale, abort signal, settings and
+`callBackend`. The optional `request` capability permits only POST to a declared
+`/api/threads/{currentThread}/{route}/{canonicalUuid}` path. It uses host session
+and CSRF handling, binds cancellation, and stamps the catalog viewer identity.
+It does not accept arbitrary origins, queries, hashes, methods or other threads.
+The destination must independently recheck the viewer, ownership, server-held
+receipt and current business permission. Changing thread/viewer or unmounting
+aborts requests and disposes the renderer. The CVCI passage video package uses
+this slot; core rendering contains no CVCI-specific playback branch.
 
 `registry.plugin(...)` returns `True` when accepted. Its default public protocol
 implementation returns `False` on a host without support, so packages must check the

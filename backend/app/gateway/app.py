@@ -34,6 +34,7 @@ from app.gateway.routers import (
     cvci_device_video,
     cvci_maps,
     cvci_passage_images,
+    cvci_passage_video,
     cvci_permit_originals,
     features,
     feedback,
@@ -1388,6 +1389,7 @@ This gateway provides runtime endpoints for agent runs plus custom endpoints for
     app.include_router(cvci_maps.router)
     app.include_router(cvci_passage_images.router)
     app.include_router(cvci_device_video.router)
+    app.include_router(cvci_passage_video.router)
     app.include_router(cvci_permit_originals.router)
 
     # Browser API is mounted at /api/threads/{thread_id}/browser

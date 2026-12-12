@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { expect, test } from "@rstest/core";
@@ -21,9 +21,15 @@ const contribution: LoadedContribution = {
 };
 
 test("catalog covers every bundled extension package even without runtime registrations", () => {
-  const packages = readdirSync(resolve(process.cwd(), "../examples")).filter(
-    (name) => name.startsWith("deerflow-extension-"),
-  );
+  const packages = [
+    ...new Set(
+      ["../examples", "../backend/extensions/sources"].flatMap((directory) =>
+        readdirSync(resolve(process.cwd(), directory)).filter((name) =>
+          name.startsWith("deerflow-extension-"),
+        ),
+      ),
+    ),
+  ];
   expect(extensionCatalog.map((entry) => entry.package).sort()).toEqual(
     packages.sort(),
   );
@@ -34,7 +40,10 @@ test("catalog covers every bundled extension package even without runtime regist
 
 test("catalog merge namespaces match the corresponding bundled plugin declarations", () => {
   for (const entry of extensionCatalog) {
-    const directory = resolve(process.cwd(), "../examples", entry.package);
+    const example = resolve(process.cwd(), "../examples", entry.package);
+    const directory = existsSync(example)
+      ? example
+      : resolve(process.cwd(), "../backend/extensions/sources", entry.package);
     const namespaces = readdirSync(directory, { recursive: true })
       .filter((path) => typeof path === "string" && path.endsWith(".py"))
       .flatMap((path) =>

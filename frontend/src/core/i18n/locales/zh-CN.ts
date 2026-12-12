@@ -62,6 +62,11 @@ export const zhCN: Translations = {
         description:
           "搜索选择车辆、核准、项目和设备，通过原有对话查询档案与关联。",
       },
+      cvciPassageVideo: {
+        title: "CVCI 过车视频",
+        description:
+          "按抓拍地点、车牌和时间查询已同步过车记录，沿用当前权限查看录像。",
+      },
       context: {
         title: "上下文裁剪",
         description: "按需缩短旧的只读工具结果，保留近期消息与原生摘要。",

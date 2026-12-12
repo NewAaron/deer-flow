@@ -19,6 +19,35 @@ const entry = {
 const extension = { apiVersion: 1, module: entry.module };
 const code = "export default {apiVersion: 1, module: 'bookmarks.v1'};";
 
+test("tool card declarations validate exact tools and bounded current-thread routes", async () => {
+  rs.spyOn(globalThis, "fetch").mockResolvedValue(new Response(code));
+  const card = {
+    id: "record",
+    toolNames: ["read_record"],
+    threadRequests: ["record-previews"],
+    mount: rs.fn(),
+  };
+  const result = await loadFrontendExtensions([entry], async () => ({
+    default: { ...extension, toolResultCards: [card] },
+  }));
+  expect(result[0]?.extension?.toolResultCards).toEqual([card]);
+  card.toolNames.push("late_mutation");
+  expect(result[0]?.extension?.toolResultCards?.[0]?.toolNames).toEqual([
+    "read_record",
+  ]);
+  for (const invalid of [
+    { ...card, toolNames: ["read_record", "read_record"] },
+    { ...card, toolNames: ["tool:read"] },
+    { ...card, threadRequests: ["../other"] },
+    { ...card, mount: null },
+  ]) {
+    const loaded = await loadFrontendExtensions([entry], async () => ({
+      default: { ...extension, toolResultCards: [invalid] },
+    }));
+    expect(loaded[0]?.extension).toBeUndefined();
+  }
+});
+
 test("composer picker surfaces load without becoming navigable pages", async () => {
   rs.spyOn(globalThis, "fetch").mockResolvedValue(new Response(code));
   const picker = {

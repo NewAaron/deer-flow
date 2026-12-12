@@ -401,6 +401,8 @@ class ThreadState(AgentState):
     cvci_maps: Annotated[dict[str, dict[str, Any]], or_]
     cvci_passage_image_receipts: Annotated[dict[str, dict[str, Any]], or_]
     cvci_device_video_receipts: Annotated[dict[str, dict[str, Any]], or_]
+    # Server-issued extension card references are persisted, never sent as model content.
+    private_tool_card_receipts: Annotated[dict[str, dict[str, Any]], or_]
     cvci_permit_originals: Annotated[dict[str, dict[str, Any]], or_]
 
 

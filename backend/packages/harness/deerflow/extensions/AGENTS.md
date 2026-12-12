@@ -241,6 +241,25 @@ the fixed public `ModelInputRejected()` can reject before handler invocation.
 Tool/lifecycle hooks and ordinary failures keep the original isolation policy.
 The opt-in participates in assembly policy parameters and the fingerprint.
 
+`MiddlewarePlacement.tool_result_projection` (extension-api 0.2.11) is a separate
+strict boolean, default false, valid only at `TOOL_VISIBLE`/`TOOL_RAW`. The handler
+must run exactly once; its errors are never swallowed or retried. The isolated
+hook receives a detached result and may return one same-identity `ToolMessage`
+with bounded text content, optional artifact removal and only the
+`additional_kwargs.deerflow_tool_card` display marker changed. Name, status,
+message/tool-call IDs, other metadata and downstream Command semantics remain
+unchanged. The marker is version 1 with namespace, UUID cardId and JSON payload.
+
+A projector may instead return a `Command(update=...)` containing exactly that
+one tool message plus declared `private_tool_card_*` dictionaries. Each private
+field must appear in its middleware state schema as `dict[str, dict[str, Any]]`
+(optionally Annotated with a reducer); each update holds at most 100 records of
+bounded JSON data. No other state, goto, graph or resume is admitted. Invalid
+projections fail open to the captured downstream result without replay. This
+capability changes neither model hooks nor unopted-in middleware behavior. The
+host excludes private card fields from public serialization and client writes;
+extensions still must keep temporary credentials out of messages/card metadata.
+
 Lead runs and subagents allocate an `ExtensionData` task store only when middleware,
 task-lifecycle, or system-model observation is registered; services and routers are
 app-scoped and do not allocate one. Middleware and system-call sites recover the

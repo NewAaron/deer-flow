@@ -97,6 +97,31 @@ export type MentionProvider = {
   ) => Promise<readonly { id: string; label: string; description?: string }[]>;
 };
 
+/** Safe tool metadata only; temporary credentials belong to click-time responses. */
+export type ToolResultCardContext = {
+  namespace: string;
+  locale: string;
+  settings: ExtensionSettings;
+  threadId: string;
+  messageId?: string;
+  payload: Readonly<Record<string, unknown>>;
+  signal: AbortSignal;
+  callBackend: FrontendServices["callBackend"];
+  /** POST-only host capability, limited to declared routes in the current thread. */
+  request: (path: string, init: RequestInit) => Promise<Response>;
+};
+
+export type ToolResultCard = {
+  id: string;
+  toolNames: string[];
+  /** Route names under /api/threads/{currentThread}/{route}/{UUID}. */
+  threadRequests?: string[];
+  mount: (
+    root: HTMLElement,
+    context: ToolResultCardContext,
+  ) => { dispose: () => void };
+};
+
 /** Browser package API v1. Modules are installed by trusted deployment operators. */
 export interface FrontendExtension {
   apiVersion: 1;
@@ -104,6 +129,7 @@ export interface FrontendExtension {
   icon?: string;
   surfaces?: PluginSurface[];
   mentionProviders?: MentionProvider[];
+  toolResultCards?: ToolResultCard[];
   conversationActions?: (
     t: Translations,
     locale?: string,

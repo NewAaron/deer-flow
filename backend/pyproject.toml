@@ -58,6 +58,7 @@ memory-zh = ["deerflow-harness[memory-zh]"]
 # the same locked runtime set without promoting those packages to core deps.
 extensions = [
     "deerflow-extension-cvci-entities",
+    "deerflow-extension-cvci-passage-video",
 ]
 dev = [
     # Direct SDK use in Claude provider serialization tests.
@@ -120,3 +121,4 @@ members = ["packages/harness", "packages/extension-api"]
 deerflow-harness = { workspace = true }
 deerflow-extension-api = { workspace = true }
 deerflow-extension-cvci-entities = { path = "extensions/sources/deerflow-extension-cvci-entities" }
+deerflow-extension-cvci-passage-video = { path = "extensions/sources/deerflow-extension-cvci-passage-video" }

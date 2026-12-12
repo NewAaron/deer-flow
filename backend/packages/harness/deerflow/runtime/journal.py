@@ -513,7 +513,7 @@ class RunJournal(BaseCallbackHandler):
             category=RUN_END_EVENT.category,
             # The debug event feed is visible to the chat owner. Map readers
             # alone may dereference private evidence with current permissions.
-            content={key: value for key, value in outputs.items() if key not in CVCI_MAP_PRIVATE_CHANNELS} if isinstance(outputs, Mapping) else outputs,
+            content={key: value for key, value in outputs.items() if key not in CVCI_MAP_PRIVATE_CHANNELS and not (isinstance(key, str) and key.startswith("private_tool_card_"))} if isinstance(outputs, Mapping) else outputs,
             metadata={"status": "success"},
         )
         self._flush_sync()

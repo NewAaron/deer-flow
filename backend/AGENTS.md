@@ -1,5 +1,12 @@
 # AGENTS.md
 
+The installed `deerflow-extension-cvci-passage-video` package projects trusted
+CVCI tool results into optional generic tool-result cards. Private
+`private_tool_card_receipts` persist in checkpoints and must be stripped from
+client state/journals. Playback is an explicit session-only Gateway request,
+revalidating thread owner, viewer identity, receipt and current CVCI delegated
+permission; playback URLs must never enter agent messages or artifacts.
+
 ## Project Overview
 
 The LangGraph backend provides sandbox execution, persistent memory, subagent delegation, and extensible tools, isolated per thread.

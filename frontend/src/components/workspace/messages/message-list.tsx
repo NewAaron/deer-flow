@@ -134,6 +134,7 @@ import {
   MessageTokenUsageDebugList,
   MessageTokenUsageList,
 } from "./message-token-usage";
+import { PluginToolResultCard } from "./plugin-tool-result-card";
 import {
   PublicSearchHistoryWarmup,
   PublicSearchRunStatus,
@@ -1568,6 +1569,17 @@ export function MessageList({
                   );
                 }
                 return withRunDuration(group, groupIndex, null);
+              } else if (group.type === "assistant:tool-card") {
+                return withRunDuration(
+                  group,
+                  groupIndex,
+                  <PluginToolResultCard
+                    key={`${threadId}:${group.card.namespace}:${group.card.cardId}`}
+                    threadId={threadId}
+                    message={group.messages[0]!}
+                    marker={group.card}
+                  />,
+                );
               } else if (group.type === "assistant:cvci-map") {
                 return withRunDuration(
                   group,

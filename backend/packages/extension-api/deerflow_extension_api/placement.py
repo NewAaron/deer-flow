@@ -71,12 +71,19 @@ class MiddlewarePlacement:
     #: Opt into bounded, append-only data on the final human model message.
     #: Other request fields, tool wrappers and lifecycle hooks stay observational.
     model_message_projection: bool = field(default=False, kw_only=True)
+    #: Opt into validated display-only tool results and declared private card state.
+    #: Tool identities/status and the downstream execution remain host-owned.
+    tool_result_projection: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if type(self.model_message_projection) is not bool:
             raise ValueError("model_message_projection must be a boolean")
         if self.model_message_projection and self.placement not in (Placement.MODEL_LOGICAL, Placement.MODEL_PHYSICAL):
             raise ValueError("Model message projection requires a model placement")
+        if type(self.tool_result_projection) is not bool:
+            raise ValueError("tool_result_projection must be a boolean")
+        if self.tool_result_projection and self.placement not in (Placement.TOOL_VISIBLE, Placement.TOOL_RAW):
+            raise ValueError("Tool result projection requires a tool placement")
 
 
 class ModelInputRejected(ValueError):

@@ -8,6 +8,10 @@ DeerFlow 是一个基于 LangGraph 的 AI 超级智能体，具备沙箱执行�
 
 ## 架构
 
+部署安装的 CVCI 过车卡片查询本地已同步记录，点击后按当前用户权限获取
+抓拍前后各 20 秒录像。安装方式、权限边界和媒体要求见
+[扩展说明](extensions/sources/deerflow-extension-cvci-passage-video/README.md)。
+
 ```
                         ┌──────────────────────────────────────┐
                         │          Nginx（端口 2026）          │

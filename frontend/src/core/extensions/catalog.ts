@@ -22,6 +22,12 @@ export const extensionCatalog = [
     guide: null,
   },
   {
+    key: "cvciPassageVideo",
+    package: "deerflow-extension-cvci-passage-video",
+    namespace: "cvci-passage-video",
+    guide: null,
+  },
+  {
     key: "context",
     package: "deerflow-extension-jev-context",
     namespace: "community.jev-context",

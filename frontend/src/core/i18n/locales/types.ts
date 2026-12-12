@@ -39,6 +39,7 @@ export interface Translations {
       | "agentTeams"
       | "bookmarks"
       | "cvciEntities"
+      | "cvciPassageVideo"
       | "context"
       | "classify"
       | "screening"

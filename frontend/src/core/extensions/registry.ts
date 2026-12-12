@@ -109,6 +109,54 @@ export async function loadFrontendExtensions(
             seen.add(provider.id);
           }
         }
+        if (loadedModule.toolResultCards !== undefined) {
+          const ids = new Set<string>();
+          const tools = new Set<string>();
+          if (
+            !Array.isArray(loadedModule.toolResultCards) ||
+            loadedModule.toolResultCards.length > 16
+          )
+            throw new Error("Invalid tool result cards");
+          for (const card of loadedModule.toolResultCards) {
+            if (
+              !card ||
+              typeof card.id !== "string" ||
+              !/^[a-z][a-z0-9-]{0,63}$/.test(card.id) ||
+              ids.has(card.id) ||
+              typeof card.mount !== "function" ||
+              !Array.isArray(card.toolNames) ||
+              card.toolNames.length < 1 ||
+              card.toolNames.length > 16 ||
+              card.toolNames.some(
+                (name) =>
+                  typeof name !== "string" ||
+                  !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) ||
+                  tools.has(name),
+              ) ||
+              new Set(card.toolNames).size !== card.toolNames.length ||
+              (card.threadRequests !== undefined &&
+                (!Array.isArray(card.threadRequests) ||
+                  card.threadRequests.length > 8 ||
+                  card.threadRequests.some(
+                    (path) =>
+                      typeof path !== "string" ||
+                      !/^[a-z][a-z0-9-]{0,63}$/.test(path),
+                  )))
+            )
+              throw new Error("Invalid tool result card");
+            ids.add(card.id);
+            card.toolNames.forEach((name) => tools.add(name));
+          }
+          loadedModule = {
+            ...loadedModule,
+            toolResultCards: loadedModule.toolResultCards.map((card) => ({
+              id: card.id,
+              mount: card.mount,
+              toolNames: [...card.toolNames],
+              threadRequests: [...(card.threadRequests ?? [])],
+            })),
+          };
+        }
         if (loadedModule.surfaces !== undefined) {
           const seen = new Set<string>();
           if (

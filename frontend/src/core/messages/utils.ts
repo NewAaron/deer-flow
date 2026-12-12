@@ -14,6 +14,10 @@ import {
   type DeviceVideo,
 } from "@/core/cvci-video/tool-result";
 import {
+  readToolResultCard,
+  type ToolResultCardMarker,
+} from "@/core/extensions/tool-cards";
+import {
   parseScheduleToolResult,
   SCHEDULE_TASK_TOOL_NAME,
   type ScheduleToolResult,
@@ -84,6 +88,9 @@ export type MessageGroup =
   | (GenericMessageGroup<"assistant:cvci-video"> & { video: DeviceVideo })
   | AssistantCvciPermitOriginalGroup
   | AssistantCvciPassageImagesGroup
+  | (GenericMessageGroup<"assistant:tool-card"> & {
+      card: ToolResultCardMarker;
+    })
   | AssistantScheduledTaskGroup;
 
 /**
@@ -176,6 +183,7 @@ export function getMessageGroups(
       groups[index]?.type === "assistant:scheduled-task" ||
       groups[index]?.type === "assistant:cvci-map" ||
       groups[index]?.type === "assistant:cvci-video" ||
+      groups[index]?.type === "assistant:tool-card" ||
       groups[index]?.type === "assistant:cvci-permit-original" ||
       groups[index]?.type === "assistant:cvci-passage-images"
     ) {
@@ -219,6 +227,7 @@ export function getMessageGroups(
       const permitOriginal = readCvciPermitOriginal(message);
       const passage = readCvciPassageImages(message);
       const video = readDeviceVideo(message);
+      const toolCard = readToolResultCard(message);
       if (exportedReport(message)) {
         lastOpenGroup()?.messages.push(message);
         groups.push({
@@ -235,6 +244,18 @@ export function getMessageGroups(
           type: "assistant:clarification",
           messages: [message],
         });
+      } else if (toolCard) {
+        const id = `tool-card:${toolCard.namespace}:${toolCard.cardId}`;
+        if (!renderedCardIds.has(id)) {
+          renderedCardIds.add(id);
+          lastOpenGroup()?.messages.push(message);
+          groups.push({
+            id,
+            type: "assistant:tool-card",
+            messages: [message],
+            card: toolCard,
+          });
+        }
       } else if (mapId) {
         const open = lastOpenGroup();
         const id = `cvci-map:${mapId}`;

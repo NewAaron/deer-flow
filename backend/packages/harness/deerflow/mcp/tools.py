@@ -1202,8 +1202,11 @@ def _wrap_discovered_server_tools(
         metadata.pop(CVCI_CHECKPOINT_IMAGES_FILTER_TRUST_TAG, None)
         metadata.pop(CVCI_PASSAGE_IMAGES_TRUST_TAG, None)
         metadata.pop("deerflow_trusted_device_video", None)
+        metadata.pop("deerflow_delegated_mcp_tool", None)
         metadata.pop(CVCI_PERMIT_ORIGINAL_TRUST_TAG, None)
         if ownership_domain == "deployment" and server_name == CVCI_SERVER and connection.get("httpx_client_factory") is cvci_httpx_client_factory:
+            # Extensions may recognize exact tools without accepting producer-supplied trust flags.
+            metadata["deerflow_delegated_mcp_tool"] = {"server": server_name, "tool": original_name}
             if original_name in (ARCHIVE, POSITION, CVCI_TRAJECTORY_TOOL):
                 metadata[TRUST] = original_name
             if original_name == CVCI_TRAJECTORY_TOOL:

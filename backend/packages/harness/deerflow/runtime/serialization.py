@@ -16,7 +16,7 @@ from deerflow.agents.cvci_maps import CVCI_MAP_PRIVATE_CHANNELS
 from deerflow.agents.cvci_passage_images import CVCI_PASSAGE_IMAGES_CHANNEL
 from deerflow.agents.cvci_permit_originals import CVCI_PERMIT_ORIGINAL_CHANNEL
 
-_PRIVATE_CVCI_CHANNELS = CVCI_MAP_PRIVATE_CHANNELS | {"cvci_device_video_receipts", CVCI_PASSAGE_IMAGES_CHANNEL, CVCI_PERMIT_ORIGINAL_CHANNEL}
+_PRIVATE_CVCI_CHANNELS = CVCI_MAP_PRIVATE_CHANNELS | {"cvci_device_video_receipts", CVCI_PASSAGE_IMAGES_CHANNEL, CVCI_PERMIT_ORIGINAL_CHANNEL, "private_tool_card_receipts"}
 
 
 def serialize_lc_object(obj: Any) -> Any:
@@ -71,7 +71,7 @@ def serialize_channel_values(channel_values: dict[str, Any]) -> dict[str, Any]:
     """
     result: dict[str, Any] = {}
     for key, value in channel_values.items():
-        if key.startswith("__pregel_") or key in _PRIVATE_CVCI_CHANNELS:
+        if key.startswith(("__pregel_", "private_tool_card_")) or key in _PRIVATE_CVCI_CHANNELS:
             continue
         result[key] = serialize_lc_object(value)
     return result
@@ -139,7 +139,7 @@ def serialize_messages_tuple(obj: Any) -> Any:
 
 def _strip_private_cvci_state(value: Any) -> Any:
     if isinstance(value, dict):
-        return {key: _strip_private_cvci_state(item) for key, item in value.items() if key not in _PRIVATE_CVCI_CHANNELS}
+        return {key: _strip_private_cvci_state(item) for key, item in value.items() if key not in _PRIVATE_CVCI_CHANNELS and not (isinstance(key, str) and key.startswith("private_tool_card_"))}
     if isinstance(value, (tuple, list)):
         return [_strip_private_cvci_state(item) for item in value]
     return value

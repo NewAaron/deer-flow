@@ -65,6 +65,11 @@ export const enUS: Translations = {
         description:
           "Select vehicles, permits, projects and devices, then query them in the conversation.",
       },
+      cvciPassageVideo: {
+        title: "CVCI passage video",
+        description:
+          "Find synchronized passages by place, plate and time, then view recordings with your current permissions.",
+      },
       context: {
         title: "Context pruning",
         description:

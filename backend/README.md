@@ -8,6 +8,11 @@ DeerFlow is a LangGraph-based AI super agent with sandbox execution, persistent 
 
 ## Architecture
 
+Deployment-installed CVCI passage cards query synchronized records and request
+capture ±20 second playback only on an authenticated click. See the
+[package guide](extensions/sources/deerflow-extension-cvci-passage-video/README.md)
+for installation, authorization boundaries and media requirements.
+
 ```
                         ┌──────────────────────────────────────┐
                         │          Nginx (Port 2026)           │

@@ -186,6 +186,7 @@ _SERVER_OWNED_MESSAGE_METADATA_KEYS = (
             SCHEDULED_ORIGIN_KEY,
             CVCI_MAP_MARKER,
             CVCI_PASSAGE_IMAGES_MARKER,
+            "deerflow_tool_card",
             "cvci_device_video",
             "cvci_report_file",
             CVCI_PERMIT_ORIGINAL_MARKER,
@@ -632,7 +633,9 @@ def _normalize_input_messages(
 
 #: State channels only the server writes. ``goal_outcome`` is the "goal met"
 #: record that clearing a satisfied goal writes; a caller copy would forge one.
-SERVER_OWNED_STATE_CHANNELS = frozenset({"sandbox", "thread_data", "viewed_images", "goal_outcome", "cvci_device_video_receipts", CVCI_PASSAGE_IMAGES_CHANNEL, CVCI_PERMIT_ORIGINAL_CHANNEL}) | CVCI_MAP_PRIVATE_CHANNELS
+SERVER_OWNED_STATE_CHANNELS = (
+    frozenset({"sandbox", "thread_data", "viewed_images", "goal_outcome", "cvci_device_video_receipts", "private_tool_card_receipts", CVCI_PASSAGE_IMAGES_CHANNEL, CVCI_PERMIT_ORIGINAL_CHANNEL}) | CVCI_MAP_PRIVATE_CHANNELS
+)
 
 
 def _normalize_external_goal(value: Any, *, location: str) -> dict[str, Any] | None:
@@ -668,7 +671,7 @@ def strip_server_owned_state_metadata(values: Mapping[str, Any]) -> dict[str, An
     transform trails, or privileged message roles. Every channel is walked
     because middleware-contributed channels can also carry message-like values.
     """
-    rejected = SERVER_OWNED_STATE_CHANNELS.intersection(values)
+    rejected = SERVER_OWNED_STATE_CHANNELS.intersection(values) | {key for key in values if isinstance(key, str) and key.startswith("private_tool_card_")}
     if rejected:
         raise HTTPException(
             status_code=400,
@@ -734,7 +737,7 @@ def normalize_input(raw_input: dict[str, Any] | None, *, trusted_internal: bool 
     if raw_input is None:
         return {}
     if not trusted_internal:
-        rejected = SERVER_OWNED_STATE_CHANNELS.intersection(raw_input)
+        rejected = SERVER_OWNED_STATE_CHANNELS.intersection(raw_input) | {key for key in raw_input if isinstance(key, str) and key.startswith("private_tool_card_")}
         if rejected:
             raise HTTPException(
                 status_code=400,

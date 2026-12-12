@@ -22,7 +22,9 @@ implements only one side; otherwise the base class raises
 Contributions remain observational and fail open by default. An explicit model
 message projection may append bounded data to the final human content only;
 all other request fields remain host-owned. Its fixed ModelInputRejected error
-can refuse input before the handler runs; tool/lifecycle hooks stay observational.
+can refuse input before the handler runs. A separate tool-result opt-in accepts
+only validated display metadata and declared private card dictionaries after one
+downstream call; lifecycle hooks stay observational.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from langgraph.errors import GraphBubbleUp
 
 from deerflow.extensions.loader import Diagnostic
 from deerflow.extensions.message_projection import detached_projection_request, validated_projection_request
+from deerflow.extensions.tool_result_projection import detached_tool_result, validated_tool_result
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +164,7 @@ class IsolatedMiddleware(AgentMiddleware):
     see the same interface on the wrapper as on the inner middleware itself.
     """
 
-    def __new__(cls, inner: AgentMiddleware, source: str, on_error: Callable[[Diagnostic], None], *, name: str | None = None, model_message_projection: bool = False):
+    def __new__(cls, inner: AgentMiddleware, source: str, on_error: Callable[[Diagnostic], None], *, name: str | None = None, model_message_projection: bool = False, tool_result_projection: bool = False):
         if cls is IsolatedMiddleware:
             cls = _wrapper_subclass(_implemented_hooks(inner))
         return super().__new__(cls)
@@ -174,6 +177,7 @@ class IsolatedMiddleware(AgentMiddleware):
         *,
         name: str | None = None,
         model_message_projection: bool = False,
+        tool_result_projection: bool = False,
     ) -> None:
         super().__init__()
         self._inner = inner
@@ -182,6 +186,9 @@ class IsolatedMiddleware(AgentMiddleware):
         if type(model_message_projection) is not bool:
             raise ValueError("model_message_projection must be a boolean")
         self._model_message_projection = model_message_projection
+        if type(tool_result_projection) is not bool:
+            raise ValueError("tool_result_projection must be a boolean")
+        self._tool_result_projection = tool_result_projection
         if name is None:
             inner_name = getattr(inner, "name", type(inner).__name__)
             name = f"extension:{source}:{inner_name}"
@@ -230,6 +237,10 @@ class IsolatedMiddleware(AgentMiddleware):
     def model_message_projection(self) -> bool:
         return self._model_message_projection
 
+    @property
+    def tool_result_projection(self) -> bool:
+        return self._tool_result_projection
+
     def _report(self, hook: str, exc: Exception) -> None:
         message = f"{type(self._inner).__name__}.{hook} failed and was skipped: {exc}"
         logger.exception("Extension %s: %s", self._source, message)
@@ -252,6 +263,7 @@ class IsolatedMiddleware(AgentMiddleware):
         handler_error_traceback: TracebackType | None = None
         duplicate_call_error: RuntimeError | None = None
         projects_messages = self._model_message_projection and hook == "wrap_model_call"
+        projects_result = self._tool_result_projection and hook == "wrap_tool_call"
         projection_baseline = None
 
         def tracked_handler(inner_request: Any) -> Any:
@@ -276,20 +288,20 @@ class IsolatedMiddleware(AgentMiddleware):
                 raise
             else:
                 handler_succeeded = True
-                return handler_result
+                return detached_tool_result(handler_result) if projects_result else handler_result
 
         try:
             observed = request
             if projects_messages:
                 observed, projection_baseline = detached_projection_request(request)
-            inner_hook(observed, tracked_handler)
+            projected_result = inner_hook(observed, tracked_handler)
             if handler_error is not None:
                 raise handler_error.with_traceback(handler_error_traceback)
             if duplicate_call_error is not None:
                 raise duplicate_call_error
             if not handler_called:
                 raise RuntimeError(f"{type(self._inner).__name__}.{hook} did not call the downstream handler")
-            return handler_result
+            return validated_tool_result(handler_result, projected_result, request, self.state_schema) if projects_result else handler_result
         except GraphBubbleUp as exc:
             if handler_error is not None:
                 if handler_error is exc:
@@ -298,6 +310,9 @@ class IsolatedMiddleware(AgentMiddleware):
             if handler_succeeded:
                 self._report(hook, duplicate_call_error or exc)
                 return handler_result
+            if projects_result:
+                self._report(hook, RuntimeError("Tool projection cannot bypass the downstream handler"))
+                return handler(request)
             raise
         except Exception as exc:
             if handler_error is not None:
@@ -328,6 +343,7 @@ class IsolatedMiddleware(AgentMiddleware):
         handler_error_traceback: TracebackType | None = None
         duplicate_call_error: RuntimeError | None = None
         projects_messages = self._model_message_projection and hook == "awrap_model_call"
+        projects_result = self._tool_result_projection and hook == "awrap_tool_call"
         projection_baseline = None
 
         async def tracked_handler(inner_request: Any) -> Any:
@@ -350,20 +366,20 @@ class IsolatedMiddleware(AgentMiddleware):
                 raise
             else:
                 handler_succeeded = True
-                return handler_result
+                return detached_tool_result(handler_result) if projects_result else handler_result
 
         try:
             observed = request
             if projects_messages:
                 observed, projection_baseline = detached_projection_request(request)
-            await inner_hook(observed, tracked_handler)
+            projected_result = await inner_hook(observed, tracked_handler)
             if handler_error is not None:
                 raise handler_error.with_traceback(handler_error_traceback)
             if duplicate_call_error is not None:
                 raise duplicate_call_error
             if not handler_called:
                 raise RuntimeError(f"{type(self._inner).__name__}.{hook} did not call the downstream handler")
-            return handler_result
+            return validated_tool_result(handler_result, projected_result, request, self.state_schema) if projects_result else handler_result
         except GraphBubbleUp as exc:
             if handler_error is not None:
                 if handler_error is exc:
@@ -372,6 +388,9 @@ class IsolatedMiddleware(AgentMiddleware):
             if handler_succeeded:
                 self._report(hook, duplicate_call_error or exc)
                 return handler_result
+            if projects_result:
+                self._report(hook, RuntimeError("Tool projection cannot bypass the downstream handler"))
+                return await handler(request)
             raise
         except Exception as exc:
             if handler_error is not None:

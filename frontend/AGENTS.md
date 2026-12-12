@@ -417,6 +417,16 @@ mount/dispose/abort fencing. Shadow DOM is not a sandbox. Bundled extensions nee
 typed en/zh `core/extensions/catalog.ts` entries with their namespace.
 Catalog entries are not proof of installation or activation.
 
+`toolResultCards` is an optional generic tool-result slot. Only successful tool
+messages with a versioned `deerflow_tool_card` marker can render, and the current
+viewer, installed namespace and exact tool name must match. Missing or broken
+extensions retain the original tool text. `threadRequests` declares POST-only
+`/api/threads/{currentThread}/{route}/{UUID}` capabilities; the host binds cookies,
+CSRF, viewer and the card lifetime. Temporary URLs belong to click-time responses,
+never tool messages. The CVCI passage-video extension supplies its own DOM/HLS
+assets; the host has no passage-specific renderer. Preserve native image/live
+video cards and sibling tool-call grouping when changing this slot.
+
 ### Composer references
 
 `components/workspace/mentions/` owns cursor-local `@` detection, the picker,

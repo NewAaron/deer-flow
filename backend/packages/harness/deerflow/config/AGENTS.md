@@ -5,6 +5,10 @@ In CVCI standard deployments, effective extension reads enable the shipped
 The private source JSON and its credential placeholders remain intact. A
 configured URL mismatch must fail before private headers reach a new endpoint.
 
+Keep CVCI summarization defaults in `AppConfig._apply_cvci_deployment`. Apply
+them only when the entire `summarization` key is absent so that explicit
+policies survive reloads and upgrades without rewriting private YAML.
+
 `Paths.user_projects_dir()` uses `extended_length_path()` on native Windows.
 All document paths, including staging and retention walks, inherit the same
 extended drive/UNC namespace even when the root itself is short. Persisted

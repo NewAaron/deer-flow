@@ -11,6 +11,14 @@ The CVCI assistant can show the current transport or disposal permit original in
 its chat. Open the original card to preview a PDF or image, or download the file.
 Each file request uses the current CVCI session and archive permissions.
 
+With `CVCI_STANDARD_ASSISTANT=1`, a deployment that omits `summarization` in
+its private YAML automatically summarizes older messages at 70% of the active
+model's input window. It keeps about 131,072 recent tokens and uses the same
+model with a 65,536-token input budget per summary step. Set `context_window`
+on the model if its provider does not report a window. Without a known window,
+the default policy supports manual `/compact` only. An explicit `summarization`
+section takes precedence, including `enabled: false`.
+
 In the CVCI assistant, Allow web search defaults off for each chat. The
 deployment administrator can add `cleversee` under Capability Center → Tools &
 Integrations and enable it for the deployment. Use HTTP transport with the

@@ -26,7 +26,7 @@ from deerflow.config.guardrails_config import get_guardrails_config, load_guardr
 from deerflow.config.memory_config import get_memory_config, load_memory_config_from_dict
 from deerflow.config.stream_bridge_config import get_stream_bridge_config, load_stream_bridge_config_from_dict
 from deerflow.config.subagents_config import get_subagents_app_config, load_subagents_config_from_dict
-from deerflow.config.summarization_config import get_summarization_config, load_summarization_config_from_dict
+from deerflow.config.summarization_config import SummarizationConfig, get_summarization_config, load_summarization_config_from_dict
 from deerflow.config.title_config import get_title_config, load_title_config_from_dict
 from deerflow.config.tool_search_config import get_tool_search_config, load_tool_search_config_from_dict
 from deerflow.runtime.checkpointer import get_checkpointer, reset_checkpointer
@@ -219,6 +219,60 @@ def test_config_example_does_not_enable_empty_extensions_block_by_default():
     config_data = yaml.safe_load(config_example_path.read_text(encoding="utf-8"))
 
     assert "extensions" not in config_data
+
+
+@pytest.fixture
+def cvci_config_path(tmp_path, monkeypatch):
+    _stage_singleton_configs(tmp_path, monkeypatch, middlewares=[])
+    monkeypatch.setenv("CVCI_STANDARD_ASSISTANT", "1")
+    monkeypatch.setenv("DEER_FLOW_CVCI_MCP_URL", "http://test-mcp.invalid/mcp")
+    provider = {"display_name": "CVCI", "issuer": "https://sso.invalid", "client_id": "test"}
+    model = {
+        "name": "flash",
+        "use": "langchain_core.language_models.fake_chat_models:FakeListChatModel",
+        "model": "test",
+        "context_window": 1_048_576,
+        "responses": ["summary"],
+    }
+    path = tmp_path / "config.yaml"
+    _write_config_with_sections(path, {"models": [model], "auth": {"oidc": {"providers": {"cvci": provider}}}})
+    try:
+        yield path
+    finally:
+        _reset_config_singletons()
+
+
+def test_cvci_summarization_defaults_on_load_and_reload(cvci_config_path):
+    from deerflow.agents.middlewares.summarization_middleware import create_summarization_middleware
+
+    original = cvci_config_path.read_bytes()
+    config = get_app_config()
+    summary = config.summarization
+    assert summary.enabled
+    assert summary.model_name is None
+    assert [clause.to_tuple() for clause in summary.trigger] == [("fraction", 0.7)]
+    assert summary.summary_prompt is None
+    middleware = create_summarization_middleware(app_config=config, run_model_name="flash")
+    assert middleware is not None
+    assert not middleware._should_summarize([], 734_002)
+    assert middleware._should_summarize([], 734_003)
+    assert middleware.keep == ("tokens", 131_072)
+    assert middleware.trim_tokens_to_summarize == 65_536
+    assert app_config_module.reload_app_config().summarization == summary
+    assert get_summarization_config() == summary
+    assert cvci_config_path.read_bytes() == original
+
+
+@pytest.mark.parametrize("policy", [{"enabled": False}, {"enabled": True, "trigger": {"type": "tokens", "value": 32_000}}])
+def test_cvci_summarization_preserves_explicit_policy(cvci_config_path, policy):
+    with cvci_config_path.open("a", encoding="utf-8") as stream:
+        yaml.safe_dump({"summarization": policy}, stream)
+    assert get_app_config().summarization == SummarizationConfig.model_validate(policy)
+
+
+def test_cvci_summarization_defaults_do_not_affect_generic_deployments(cvci_config_path, monkeypatch):
+    monkeypatch.delenv("CVCI_STANDARD_ASSISTANT")
+    assert get_app_config().summarization == SummarizationConfig()
 
 
 def test_app_config_defaults_missing_database_to_sqlite(tmp_path, monkeypatch):

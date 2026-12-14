@@ -562,6 +562,19 @@ class AppConfig(BaseModel):
             oidc["frontend_base_url"] = public.rstrip("/")
             provider["redirect_uri"] = oidc["frontend_base_url"] + "/api/v1/auth/callback/cvci"
 
+        # An explicit section owns the entire policy, including manual-only compaction.
+        config.setdefault(
+            "summarization",
+            {
+                "enabled": True,
+                "model_name": None,
+                "trigger": [{"type": "fraction", "value": 0.7}],
+                "keep": {"type": "tokens", "value": 131_072},
+                "trim_tokens_to_summarize": 65_536,
+                "summary_prompt": None,
+            },
+        )
+
     @classmethod
     def _validate_acp_agents(
         cls,

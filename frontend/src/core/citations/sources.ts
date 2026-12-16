@@ -135,6 +135,7 @@ const GENERIC_CITATION_TITLES = new Set(["source", "来源"]);
 export function extractCitationSources(
   markdown: string,
   knowledgeSources: readonly RetrievalSource[] = [],
+  webSources?: ReadonlySet<string>,
 ): CitationSource[] {
   if (!markdown) {
     return [];
@@ -147,7 +148,7 @@ export function extractCitationSources(
     const rawTitle = (match[1] ?? "").trim();
     const rawUrl = match[2] ?? "";
     const url = normalizeUrl(rawUrl);
-    if (!url) {
+    if (!url || (webSources && !webSources.has(url))) {
       continue;
     }
 
@@ -217,7 +218,7 @@ function normalizeTitle(title: string, domain: string): string {
   return compact;
 }
 
-function normalizeUrl(value: string): string | null {
+export function normalizeUrl(value: string): string | null {
   try {
     const url = new URL(value);
     if (url.protocol !== "http:" && url.protocol !== "https:") {

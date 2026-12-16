@@ -31,6 +31,14 @@ const reasons = [
 ] as const;
 
 export type PublicSearchPhase = (typeof phases)[number];
+const imageStatuses = [
+  "not_requested",
+  "matched",
+  "no_match",
+  "unavailable",
+  "original_unverified",
+] as const;
+export type PublicImageStatus = (typeof imageStatuses)[number];
 export type PublicSearchReason = (typeof reasons)[number];
 export type PublicSearchProvider = "cleversee" | "official_bridge";
 export type PublicSearchHealth =
@@ -59,6 +67,8 @@ export interface PublicSearchStatus {
   attempt_count: number;
   retry_count: number;
   result_count: number;
+  image_status?: PublicImageStatus;
+  image_count?: number;
 }
 
 export interface PublicSearchPermissionScope {
@@ -115,7 +125,10 @@ export function parsePublicSearchStatus(
     requested: status.requested,
     authorized: status.authorized,
     phase: status.phase,
-    reason: status.reason,
+    reason:
+      status.reason === "matched" && status.result_count === 0
+        ? "no_match"
+        : status.reason,
     provider:
       status.provider === "cleversee" || status.provider === "official_bridge"
         ? status.provider
@@ -124,6 +137,10 @@ export function parsePublicSearchStatus(
     attempt_count: status.attempt_count,
     retry_count: status.retry_count,
     result_count: status.result_count,
+    ...(isOneOf(status.image_status, imageStatuses) &&
+    isCount(status.image_count)
+      ? { image_status: status.image_status, image_count: status.image_count }
+      : {}),
   };
 }
 

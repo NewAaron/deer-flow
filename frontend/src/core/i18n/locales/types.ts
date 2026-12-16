@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 
 import type {
+  PublicImageStatus,
   PublicSearchHealth,
   PublicSearchPhase,
   PublicSearchProvider,
@@ -366,6 +367,16 @@ export interface Translations {
     requested: string;
     label: string;
     unrecorded: string;
+    unverified: string;
+    relatedImage: string;
+    imageSource: string;
+    imageSourcePages: string;
+    enlargeImage: string;
+    imageFailed: string;
+    imageStatus: Record<
+      Exclude<PublicImageStatus, "not_requested">,
+      (count: number) => string
+    >;
     unavailable: string;
     phases: Record<PublicSearchPhase, string>;
     reasons: Record<PublicSearchReason, string>;

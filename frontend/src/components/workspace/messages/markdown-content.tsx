@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { type ClipboardSafeStreamdownProps } from "@/components/ai-elements/streamdown";
+import { resolveMessageImageURL } from "@/core/artifacts/utils";
 import {
   preprocessStreamdownMarkdown,
   rehypeStreamingListItems,
@@ -27,7 +28,11 @@ import {
 } from "@/core/streamdown/components";
 import { cn } from "@/lib/utils";
 
-import { createMarkdownLinkComponent } from "./markdown-link";
+import {
+  createMarkdownLinkComponent,
+  MessageArtifactPathsContext,
+  WebSourcesContext,
+} from "./markdown-link";
 
 export type MarkdownContentProps = {
   content: string;
@@ -214,6 +219,8 @@ export function MarkdownContent({
   components: componentsFromProps,
 }: MarkdownContentProps) {
   const deferredContent = useDeferredValue(content);
+  const searchThreadId = useContext(WebSourcesContext)?.threadId;
+  const artifactPaths = useContext(MessageArtifactPathsContext);
   const targetContent = isLoading ? deferredContent : content;
   const { content: displayContent, isRevealing } = useSmoothStreamingContent(
     targetContent,
@@ -235,10 +242,38 @@ export function MarkdownContent({
     ] as ClipboardSafeStreamdownProps["rehypePlugins"];
   }, [isStreamingRender, rehypePlugins]);
   const components = useMemo(() => {
-    const baseComponents = {
+    const baseComponents: StreamdownComponentOverrides = {
       a: createMarkdownLinkComponent(),
       ...componentsFromProps,
     };
+    if (searchThreadId) {
+      const Image =
+        typeof componentsFromProps?.img === "function"
+          ? componentsFromProps.img
+          : "img";
+      baseComponents.img = ({ src, alt, ...props }) => {
+        const resolved =
+          typeof src === "string"
+            ? resolveMessageImageURL(src, searchThreadId, artifactPaths ?? [])
+            : null;
+        // Unresolved relative paths and external URLs pass through the resolver unchanged.
+        if (
+          !resolved ||
+          resolved === src ||
+          resolved.includes("/workspace/public-images/")
+        ) {
+          return alt ? <span>{alt}</span> : null;
+        }
+        return (
+          <Image
+            {...props}
+            src={Image === "img" ? resolved : src}
+            alt={alt}
+            srcSet={undefined}
+          />
+        );
+      };
+    }
     if (!isStreamingRender) {
       return baseComponents;
     }
@@ -247,7 +282,7 @@ export function MarkdownContent({
       code: componentsFromProps?.code ?? StreamingCode,
       pre: componentsFromProps?.pre ?? StreamingPre,
     };
-  }, [componentsFromProps, isStreamingRender]);
+  }, [componentsFromProps, isStreamingRender, searchThreadId, artifactPaths]);
 
   if (!displayContent) return null;
 

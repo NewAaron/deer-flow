@@ -80,8 +80,15 @@ deferred agent tool lists, including aliases. Generate queries with a separate
 model call over eligible visible user text. Never pass the lead agent's draft,
 assistant summaries, tool results or attachment content into that call. Check
 the run permission and final query for private data before either transport
-is called. Ordinary search uses the pinned official MCP endpoint.
+is called. Strictly recognized public catalog questions may recover from a
+planner timeout using validated catalog fields only. Never send free-form user
+text as a fallback. Ordinary search uses the pinned official MCP endpoint.
 Authority-scoped search uses the internal HTTP bridge under the same call limit.
+Illustrations use a separate single request to the bridge's `images` endpoint
+with only the screened public planner phrase. Do not route raw image URLs to
+the browser. Pin downloads to validated public addresses and re-encode into the
+authenticated owner's thread workspace. Keep source records in the tool result,
+with only image status/count in search events. Tests: `test_cvci_public_images.py`.
 The CVCI GenOffice deployment exposes document operations. Exclude its
 unsupported search shim from agent tool catalogs.
 3. **Built-in tools**:

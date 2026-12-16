@@ -72,12 +72,13 @@ import { SlashSkillChip } from "../slash-skill-chip";
 import { Tooltip } from "../tooltip";
 
 import { KnowledgeScopeSummary } from "./knowledge-scope-summary";
-import { MarkdownContent } from "./markdown-content";
 import {
   createMarkdownLinkComponent,
   MessageArtifactPathsContext,
+  WebSourcesContext,
 } from "./markdown-link";
 import { MessageReasoning } from "./message-reasoning";
+import { AnswerMarkdown } from "./public-search-answer";
 
 function FeedbackButtons({
   threadId,
@@ -509,10 +510,17 @@ function MessageContent_({
     }
     return rawContent ?? "";
   }, [rawContent, isHuman]);
+  const webSources = useContext(WebSourcesContext)?.urls;
   const citationSources = useMemo(
     () =>
-      isHuman ? [] : extractCitationSources(contentToDisplay, knowledgeSources),
-    [contentToDisplay, isHuman, knowledgeSources],
+      isHuman
+        ? []
+        : extractCitationSources(
+            contentToDisplay,
+            knowledgeSources,
+            webSources,
+          ),
+    [contentToDisplay, isHuman, knowledgeSources, webSources],
   );
 
   const filesList =
@@ -662,7 +670,7 @@ function MessageContent_({
         </MessageReasoning>
       )}
       <MessageArtifactPathsContext.Provider value={artifactPaths}>
-        <MarkdownContent
+        <AnswerMarkdown
           content={contentToDisplay}
           isLoading={isLoading}
           className="my-3"

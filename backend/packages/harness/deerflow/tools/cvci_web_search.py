@@ -30,6 +30,7 @@ from deerflow.agents.middlewares.dynamic_context_middleware import _format_curre
 from deerflow.agents.middlewares.message_utils import is_genuine_user_message, latest_genuine_user_message
 from deerflow.community.url_safety import safe_public_result_url
 from deerflow.mcp.cleversee import CleverSeeSearch, PublicSearchTransportError, public_result_rows, search_transport_error
+from deerflow.tools.cvci_public_images import collect_images
 from deerflow.utils.messages import get_original_user_content_text
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,12 @@ _PLANNING_PROMPT = (
     "You may reword, translate, expand common search terms, and normalize time expressions. Do not guess new entity names or replace "
     "the subject with a different entity. For a time-sensitive lookup, keep the requested time period in the initial query. "
     "Resolve relative periods against the reference date when adding dates to the keywords. "
-    'Respond only with JSON {"intent":"search|not_needed|missing_subject","queries":[],"subject":null,"authority":null,"award":null}. '
+    'Respond only with JSON {"intent":"search|not_needed|missing_subject","queries":[],"subject":null,"authority":null,"award":null,"image_query":null}. '
+    "For public visual subjects (a product, vehicle model, collectible, landmark, public figure) or explicit photo requests use search and supply a short image_query, "
+    "even for introductions without an explicit request for images. Use distinctive terms and original product names. For rankings retain the category and ranking criterion. "
+    "For a Chinese request keep the Chinese category and public name in image_query, plus a distinctive year, brand or model number if given. "
+    "Never supply image_query for internal business, private people, local records, documents, writing, abstract concepts, weather, policy, calculations or opt-outs. "
+    "Do not include ranking adjectives, prices or requests for pictures in subject. For unnamed categories and rankings use null. "
     "Use search for explicit requests to look up public data and for time-sensitive publicly verifiable facts. "
     "Use not_needed for writing, general explanations without a web request, and internal-only tasks. "
     "Use missing_subject when a required location or subject is missing. For search, include up to two distinct concise queries; "
@@ -153,6 +159,12 @@ class SearchBroker:
         if not isinstance(results, list):
             raise PublicSearchTransportError()
         return public_result_rows(results)
+
+    async def images(self, query: str) -> list:
+        data = await self._request("images", query=query)
+        if not isinstance(data.get("results"), list):
+            raise PublicSearchTransportError()
+        return data["results"][:8]
 
 
 async def configured_cleversee_search() -> CleverSeeSearch | None:
@@ -272,6 +284,8 @@ class PublicSearchPlan:
     authority: OfficialAuthority | None = None
     award: AwardSearch | None = None
     subject: str | None = None
+    image_query: str | None = None
+    original_only: bool = False
 
 
 @dataclass
@@ -289,6 +303,8 @@ class PublicSearchStatus:
     attempt_count: int = 0
     retry_count: int = 0
     result_count: int = 0
+    image_status: str = "not_requested"
+    image_count: int = 0
     revision: int = 0
 
     async def change(self, phase: str, reason: str | None = None) -> None:
@@ -308,6 +324,8 @@ class PublicSearchStatus:
                 "attempt_count": self.attempt_count,
                 "retry_count": self.retry_count,
                 "result_count": self.result_count,
+                "image_status": self.image_status,
+                "image_count": self.image_count,
             }
         )
 
@@ -349,16 +367,20 @@ def _normalized_name(name: str) -> str:
 def _subject_matches(rows: list[dict], subject: str | None) -> list[dict]:
     if not subject:
         return rows
-    name = _normalized_name(subject)
+    # Rankings describe a category. Requiring the exact superlative rejects
+    # synonymous headlines (e.g. "最值钱的球星卡" versus "天价球星卡").
+    name = _normalized_name(re.sub(r"^(?:全球|世界|历史|史上)?最(?:值钱|昂贵|贵|便宜|畅销|知名|著名)的?(?=.{2})", "", subject))
     if not name:
         return rows
     parts = re.split(r"自治区|自治州|省|市", name)
     parent = parts[-2] if len(parts) > 1 else ""
     district = _DISTRICT_SUFFIX.fullmatch(parts[-1]) if parent else None
     results = []
+    parts_of_name = re.findall(r"[a-zA-Z0-9]+|[\u3400-\u9fff]+", re.sub(r"(?<=\d)\s*年", " ", subject))
     for row in rows:
         text = _normalized_name(f"{row.get('title', '')} {row.get('snippet', '')}")
-        if name in text or district is not None and parent in text and district[1] in text:
+        reordered = len(parts_of_name) > 1 and all(_normalized_name(part) in text for part in parts_of_name)
+        if name in text or reordered or district is not None and parent in text and district[1] in text:
             results.append(row)
     return results
 
@@ -395,6 +417,63 @@ def _verified_formal_name(rows: list[dict], former: str) -> str | None:
     return None
 
 
+_NO_IMAGES = re.compile(
+    r"(?:不(?:需要|要|必|用)|无需|禁止|别|不要再|不)(?:给我|提供|显示|展示|添加|搜索|找|附|配|任何|插入|带|放|加|含|要)*\s*(?:图片|图|照片|配图|实物照)|纯文字|只(?:要|用|需)文字|text only|no (?:photos|images|pictures)", re.I
+)
+_LOCAL_IMAGES = re.compile(r"过车|抓拍|车牌|卡口|联单|许可证原件|内部|内网|业务系统|档案|CVCI|附件|上[传述]的文件", re.I)
+_VISUAL_CATEGORY = re.compile(r"球星卡|邮票|纪念币|收藏品|汽车|车型|摩托车|相机|手机|机型|设备|景点|景区|地标|建筑物")
+_PRICE_RANKING = re.compile(r"(?:最(?:值钱|昂贵|贵)|成交价最高|拍卖价最高)的?(球星卡|邮票|纪念币|收藏品|艺术品|古董|名画)")
+_CATALOG_ITEM = re.compile(
+    r"(?:请)?(?:介绍|了解|查找|查询)(?:一下)?\s*((?:19|20)\d{2})\s*年?\s*"
+    r"(Topps|Upper Deck|Panini|Bowman|Fleer|Donruss)\s*([\u3400-\u9fff]{1,6}·[\u3400-\u9fff]{1,8})\s*(球星卡|棒球卡|篮球卡|足球卡)[。？！?]?",
+    re.I,
+)
+_ORIGINAL_ONLY = re.compile(r"(?:只|仅|必须|务必|一定|确保).{0,14}(?:原图|原始照片|实物原照|真实原照|原始图片|拍品实拍)|不要(?:相关|替代|示意)图|original (?:photo|image)s? only", re.I)
+
+
+def _image_query(current: str, proposed: object, fallback: str) -> str | None:
+    """Only admit public planner phrases. Never use the lead model's tool arguments."""
+    if _NO_IMAGES.search(current) or _LOCAL_IMAGES.search(current) or _has_private_input(current):
+        return None
+    explicit = re.search(r"图片|照片|看图|实物照|配图|搜图|找图|\b(?:images?|photos?|pictures?)\b", current, re.I)
+    if not explicit and re.search(r"天气|政策|法规|条例|计算|写作|写一|翻译|改写|总结|原理|代码", current):
+        return None
+    category = _VISUAL_CATEGORY.search(current)
+    visual = category and re.search(r"介绍|了解一下|长什么样|最(?:贵|昂贵|值钱)|排名", current)
+    phrase = proposed if isinstance(proposed, str) and proposed.strip() else fallback if explicit or visual else ""
+    phrase = " ".join(phrase.split())
+    if not 2 <= len(phrase) <= 200 or _URL.search(phrase) or _has_private_input(phrase) or _LOCAL_IMAGES.search(phrase):
+        return None
+    # Keep the public category in the user's language. A translated ranking
+    # alone can match none of the Chinese titles in the image index.
+    if category and category[0] not in phrase:
+        if ranking := _PRICE_RANKING.search(current):
+            return f"最贵{ranking[1]} 拍卖"
+        phrase = f"{phrase} {category[0]}"
+    return phrase if len(phrase) <= 200 else None
+
+
+def _catalog_plan(text: str) -> PublicSearchPlan | None:
+    """Recognize only standalone public catalog questions, never free-form fallback text."""
+    if _has_private_input(text) or _LOCAL_IMAGES.search(text) or _NO_IMAGES.search(text):
+        return None
+    text = " ".join(text.split())
+    item = _CATALOG_ITEM.fullmatch(text)
+    if item:
+        year, brand, name, category = item.groups()
+        query = f"{year} {brand} {name} {category}"
+        return PublicSearchPlan(queries=(query, f"{year} {brand} {name}"), subject=f"{year} {brand}", image_query=query)
+    ranking = _PRICE_RANKING.search(text)
+    if ranking:
+        prefix = text[: ranking.start()]
+        suffix = text[ranking.end() :]
+        if re.fullmatch(r"(?:请|帮我|查找|查询|介绍|一下|世界上?|全球|史上|\s)*", prefix) and re.fullmatch(r"[，,。 ]*(?:(?:请|给我|帮我)?(?:找到?|搜|附上|展示)?(?:图片|照片|配图))?[。？！?]?", suffix):
+            category = ranking[1]
+            query = f"最贵{category} 拍卖"
+            return PublicSearchPlan(queries=(f"{category} 最高成交价 拍卖纪录", query), subject=category, image_query=query)
+    return None
+
+
 async def _plan_queries(model: BaseChatModel, current_text: str, messages: list) -> PublicSearchPlan:
     selected = None
     latest = latest_genuine_user_message(messages)
@@ -414,26 +493,30 @@ async def _plan_queries(model: BaseChatModel, current_text: str, messages: list)
         return PublicSearchPlan(reason="private_input" if not current else "planning_failed")
     if _ATTACHMENT_REFERENCE.search(current):
         return PublicSearchPlan(reason="private_input")
+    catalog = None
+    if selected is None and current == current_text and not (latest and latest.additional_kwargs.get("files")):
+        catalog = _catalog_plan(current)
     search_input = {"earlier_user_turns": _public_history(messages), "current_turn": current}
     if selected is not None:
         search_input["clarification_answer"] = selected
     payload = json.dumps(search_input, ensure_ascii=False)
     prompt = [SystemMessage(content=f"{_PLANNING_PROMPT}\nReference date: {_format_current_date()}"), HumanMessage(content=payload)]
     try:
-        async with asyncio.timeout(10):
+        async with asyncio.timeout(10 if catalog else 15):
             reply = await model.ainvoke(prompt, config={"run_name": "public_search_planner", "tags": [TAG_NOSTREAM], "callbacks": []})
         output = reply.text.strip()
         if output.startswith("```json\n") and output.endswith("```"):
             output = output[8:-3].strip()
         planned = json.loads(output)
-    except Exception:
-        return PublicSearchPlan(reason="planning_failed")
+    except Exception as exc:
+        logger.info("Public search planning failed: %s", type(exc).__name__)
+        return catalog or PublicSearchPlan(reason="planning_failed")
     # Accept the earlier planner shape for model profiles that have cached
     # instructions while the new structured prompt is rolling out.
     if isinstance(planned, list):
         planned = {"intent": "search" if planned else "missing_subject", "queries": planned}
     if not isinstance(planned, dict):
-        return PublicSearchPlan(reason="planning_failed")
+        return catalog or PublicSearchPlan(reason="planning_failed")
     intent = planned.get("intent")
     if intent == "not_needed" and _EXPLICIT_WEB.search(current):
         return PublicSearchPlan(reason="planning_failed")
@@ -441,7 +524,7 @@ async def _plan_queries(model: BaseChatModel, current_text: str, messages: list)
         return PublicSearchPlan(reason=intent)
     queries = planned.get("queries")
     if intent != "search" or not isinstance(queries, list) or not 1 <= len(queries) <= 2 or any(not isinstance(item, str) for item in queries):
-        return PublicSearchPlan(reason="planning_failed")
+        return catalog or PublicSearchPlan(reason="planning_failed")
     deduped = dict.fromkeys(" ".join(query.split()) for query in queries)
     safe = tuple(query for query in deduped if 2 <= len(query) <= 500 and not _has_private_input(query))
     if not safe:
@@ -451,11 +534,24 @@ async def _plan_queries(model: BaseChatModel, current_text: str, messages: list)
     procurement = re.search(r"(?:中标|成交)(?:记录|公告|情况|项目|结果|名单)|(?:bid|contract) awards?", current, re.IGNORECASE)
     if procurement and award is None:
         return PublicSearchPlan(reason="missing_subject")
+    if catalog and not award and not authority:
+        # Keep the public catalog identifiers, with the planner's alternate
+        # phrasing available for the second web query. Never forward raw input.
+        catalog_queries = tuple(dict.fromkeys([catalog.queries[0], *safe, *catalog.queries[1:]]))[:2]
+        return PublicSearchPlan(queries=catalog_queries, subject=catalog.subject, image_query=catalog.image_query)
+    ranking = _PRICE_RANKING.search(current)
+    if ranking and not award and not authority:
+        # A generic ranking can otherwise stop after one stale article or an
+        # unrelated category. Use the existing second query slot for records.
+        record_query = f"{ranking[1]} 最高成交价 拍卖纪录"
+        safe = tuple(dict.fromkeys([record_query, *safe]))[:2]
     return PublicSearchPlan(
         queries=safe,
         authority=authority if isinstance(authority, str) and authority in _AUTHORITIES else None,
         award=award,
-        subject=_grounded_subject(planned.get("subject"), search_input),
+        subject=_grounded_subject(planned.get("subject"), search_input) or (ranking[1] if ranking else None),
+        image_query=_image_query(current_text, planned.get("image_query"), safe[0]),
+        original_only=bool(_ORIGINAL_ONLY.search(current_text)),
     )
 
 
@@ -465,6 +561,8 @@ class PublicSearchRun:
     user_text: str = field(repr=False)
     broker: SearchBroker | None = field(repr=False)
     revalidate: Callable[[], Awaitable[str]] = field(repr=False)
+    thread_id: str | None = None
+    owner: str | None = None
     _plan: PublicSearchPlan | None = field(default=None, init=False, repr=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
     _active: bool = field(default=True, init=False)
@@ -511,7 +609,6 @@ class PublicSearchRun:
                             status.authorized = False
                         raise PublicSearchTransportError("session_required") from None
                     self.ensure_active()
-                    self.ensure_active()
                     self._attempts += 1
                     try:
                         return await search(query)
@@ -527,11 +624,34 @@ class PublicSearchRun:
                 self._retries += 1
         raise PublicSearchTransportError("budget_exhausted")
 
+    async def _illustrate(self, plan: PublicSearchPlan) -> tuple[str, list[dict], list[dict]]:
+        if not plan.image_query:
+            return "not_requested", [], []
+        if plan.original_only:
+            # Search metadata alone cannot authenticate a particular original.
+            return "original_unverified", [], []
+        if not self.broker or not self.thread_id or not self.owner:
+            return "unavailable", [], []
+        try:
+            async with asyncio.timeout(32):
+                await self.revalidate()
+                self.ensure_active()
+                rows = await self.broker.images(plan.image_query)
+                if not rows:
+                    logger.info("Public images candidates=0")
+                    return "no_match", [], []
+                self.ensure_active()
+                images, sources = await collect_images(rows, plan.image_query, self.thread_id, self.owner)
+                return ("matched" if images else "unavailable" if sources else "no_match"), images, sources
+        except (ToolException, OSError, ValueError, TimeoutError) as exc:
+            logger.info("Public image lookup failed: %s", exc.reason if isinstance(exc, PublicSearchTransportError) else type(exc).__name__)
+            return "unavailable", [], []
+
     async def retrieve(self, model: BaseChatModel, messages: list, authority: OfficialAuthority | None) -> dict:
         async with self._lock:
             plan = await self._prepare(model, messages)
             if not plan.queries:
-                return _tool_result(plan.reason)
+                return {**_tool_result(plan.reason), "run_id": self.run_id}
             status = _scope.get()[2]
             if self._started:
                 return self._outcome or _tool_result(status.reason if status and status.reason else "budget_exhausted")
@@ -589,13 +709,30 @@ class PublicSearchRun:
                     if isinstance(url, str):
                         raw[url] = row
                 results = _award_matches(list(raw.values()), award) if award is not None else _subject_matches(list(raw.values()), plan.subject)
-                if award is None and results:
+                if award is None and results and not _PRICE_RANKING.search(self.user_text):
                     break
+            logger.info("Public search normalized=%d matched=%d", len(raw), len(results))
+            image_status, images, image_sources = ("not_requested", [], [])
+            if not authority and not award and failure != "session_required":
+                image_status, images, image_sources = await self._illustrate(plan)
             if status is not None:
                 status.result_count = len(results)
-            reason = failure or ("matched" if results else "no_verifiable_award" if award else "no_match")
+                status.image_status = image_status
+                status.image_count = len(images)
+            reason = "matched" if results and failure != "session_required" else failure or ("no_verifiable_award" if award else "no_match")
             await _change_status("finished" if results or not failure else "blocked", reason)
             self._outcome = _tool_result(reason, results)
+            self._outcome.update(run_id=self.run_id, image_status=image_status, images=images)
+            if image_sources:
+                self._outcome["image_sources"] = image_sources
+            if image_status != "not_requested":
+                notice = {
+                    "matched": "已取得相关配图，由界面自动展示。不得在正文中嵌图、输出文件路径或声称已核实原图。",
+                    "no_match": "本轮已执行图片搜索，未找到匹配图片。请勿声称没有搜图工具。",
+                    "unavailable": "本轮图片加载失败，界面会保留可用的图片来源链接。请勿声称没有搜图工具。",
+                    "original_unverified": "仅凭搜索结果无法核实原图，按用户要求不展示替代图片。",
+                }
+                self._outcome["message"] = (self._outcome["message"] + notice[image_status]).strip()
             return self._outcome
 
 
@@ -614,7 +751,7 @@ _TOOL_MESSAGES = {
     "provider_auth": "搜索服务凭据无效或授权不足。",
     "rate_limited": "搜索服务暂时限流。",
     "budget_exhausted": "本轮公网检索预算已用完。",
-    "no_match": "已检索，未取得符合条件的公开结果。",
+    "no_match": "本轮联网未能核实。不得编造网页、引用、成交价或最新排名，图片来源不能用作事实依据。",
     "no_verifiable_award": "已检索，未找到可核验公告。",
 }
 
@@ -672,7 +809,10 @@ def public_search_input_notice() -> str:
         "For mixed tasks, also use authorized CVCI tools for the internal part. If the public subject is missing, ask one focused clarification question. "
         "A missing_subject reply comes from the local planner before any outside search; do not describe it as an attempted search or provider failure. "
         "Use the search tool's structured status. Do not call web_search again; the runtime already schedules it. "
-        "Cite actual URLs from this run for newly verified claims. For forecasts do not use an unrelated date or report values lacking source evidence. "
+        "Only cite exact URLs in this run's results when status is matched. If no sources matched, explicitly state 本轮联网未能核实 and do not present prior knowledge as verified or add Sources. "
+        "Display citations inline. The UI renders images and their source links automatically when image_status is matched. Never embed images, invent links, generate substitutes or call another tool for public pictures. "
+        "These are related illustrations, never authenticated originals or evidence for factual claims. If explicitly requested and unavailable, explain this briefly. "
+        "For forecasts do not use an unrelated date or report values lacking source evidence. "
         "Keep older, undated, other-company or candidate-only results out of dated award answers. "
         "If relevant records could not be confirmed, say so without asserting they do not exist."
     )
@@ -710,7 +850,9 @@ def build_public_web_search(model: BaseChatModel) -> BaseTool:
         runtime: ToolRuntime,
         authority: OfficialAuthority | None = None,
     ) -> str:
-        """Search for publicly verifiable current information with the user's permission.
+        """Search public web pages and, where relevant, related pictures in the same authorized call.
+
+        The UI displays the returned pictures and their source links. Use image_status for availability.
 
         Args:
             query: Brief public topic label for the activity view. Keywords are generated separately.

@@ -11,9 +11,11 @@ import {
   resolveRelativeArtifactURL,
 } from "@/core/artifacts/utils";
 import {
+  normalizeUrl,
   retrievalSourceId,
   type RetrievalSource,
 } from "@/core/citations/sources";
+import { useI18n } from "@/core/i18n/hooks";
 import { knowledgeSourceId } from "@/core/knowledge/sources";
 import { cn } from "@/lib/utils";
 
@@ -109,6 +111,26 @@ export const MessageArtifactPathsContext = createContext<
   readonly string[] | null
 >(null);
 
+export const WebSourcesContext = createContext<
+  | {
+      threadId: string;
+      urls: ReadonlySet<string>;
+    }
+  | undefined
+>(undefined);
+
+function UnverifiedCitation({ label }: { label: string }) {
+  const { t } = useI18n();
+  return (
+    <span>
+      {label}{" "}
+      <span className="text-muted-foreground text-xs">
+        ({t.publicSearch.unverified})
+      </span>
+    </span>
+  );
+}
+
 /**
  * Builds the `a` renderer shared by message content and generic markdown.
  * Passing a `threadId` also resolves `/mnt/` artifact links, plus relative
@@ -124,6 +146,7 @@ export function createMarkdownLinkComponent(
     ...props
   }: AnchorHTMLAttributes<HTMLAnchorElement>) {
     const artifactPaths = useContext(MessageArtifactPathsContext);
+    const webSources = useContext(WebSourcesContext)?.urls;
     if (/^#(?:user-content-)?knowledge-source-/.test(href ?? "")) {
       const id = retrievalSourceId(href);
       const source = knowledgeSources.find((item) => item.id === id);
@@ -157,9 +180,12 @@ export function createMarkdownLinkComponent(
     // Safe-href check passed — citation links now route through CitationLink.
     const childrenText = extractReactNodeText(props.children);
     if (childrenText !== null) {
-      const match = /^citation:(.+)$/.exec(childrenText);
+      const match = /^citation:(.+)$/i.exec(childrenText);
       if (match) {
         const [, text] = match;
+        if (webSources && !webSources.has(normalizeUrl(href ?? "") ?? "")) {
+          return <UnverifiedCitation label={text!} />;
+        }
         return (
           <CitationLink {...props} href={href}>
             {text}

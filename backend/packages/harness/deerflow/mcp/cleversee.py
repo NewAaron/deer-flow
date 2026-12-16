@@ -205,7 +205,12 @@ class CleverSeeSearch:
             if isinstance(rows, list):
                 return public_result_rows(rows)
         rows = []
+        contains_links = False
         for item in response.content:
             if item.type == "text":
+                contains_links |= "https://" in item.text or "http://" in item.text
                 rows.extend(_markdown_rows(item.text))
+        if contains_links and not any(row.get("url") for row in rows):
+            # A changed Markdown format must not look like an empty search.
+            raise PublicSearchTransportError()
         return public_result_rows(rows)

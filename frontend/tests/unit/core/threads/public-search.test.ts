@@ -38,6 +38,14 @@ test("scopes permission by account and exact conversation identity", () => {
 });
 
 test("rejects invalid run status fields", () => {
+  expect(
+    parsePublicSearchStatus({
+      ...searchStatus,
+      phase: "finished",
+      reason: "matched",
+      result_count: 0,
+    })?.reason,
+  ).toBe("no_match");
   expect(parsePublicSearchStatus(searchStatus)).toEqual(searchStatus);
   expect(parsePublicSearchStatus({ ...searchStatus, revision: -1 })).toBeNull();
   expect(
@@ -46,6 +54,17 @@ test("rejects invalid run status fields", () => {
   expect(
     parsePublicSearchStatus({ ...searchStatus, phase: "unknown" }),
   ).toBeNull();
+});
+
+test("keeps image counts independent from web results and accepts legacy events", () => {
+  const status = { ...searchStatus, image_status: "matched", image_count: 2 };
+  expect(parsePublicSearchStatus(status)).toEqual(status);
+  expect(parsePublicSearchStatus({ ...status, image_count: -1 })).toEqual(
+    searchStatus,
+  );
+  expect(
+    parsePublicSearchStatus({ ...status, image_status: "unknown" }),
+  ).toEqual(searchStatus);
 });
 
 test("restores the latest revision from mixed history and ignores stale replay", () => {

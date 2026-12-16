@@ -28,6 +28,15 @@ official Unified Search MCP endpoint
 private Gateway deployment configuration. General public queries use the
 official MCP, while queries restricted to official policy sites use the
 configured CVCI HTTP bridge. Both require the current chat's permission.
+
+With web search enabled, a public visual subject or a request for pictures can
+trigger one additional billed CleverSee image search through the CVCI bridge.
+The answer can show up to three related images, each linking to its source.
+They are not authenticated originals. Ask for text only to skip illustrations.
+The web and image counts are independent. Web citations that cannot be tied to
+the same run's search results are marked unverified. A match records that the
+URL was returned, without certifying every claim on that page.
+
 For a Windows Docker Desktop deployment that reaches CleverSee through the
 local relay, run `node scripts/cleversee_mcp_relay.cjs` on the host and set
 `DEER_FLOW_CLEVERSEE_MCP_PROXY=http://host.docker.internal:18647` on the Gateway.

@@ -2608,7 +2608,7 @@ async def start_run(
                 search_text = public_search_text(human_text, current_human_message.additional_kwargs)
                 if search_text is not None:
                     search_broker = await asyncio.to_thread(SearchBroker.from_environment)
-                    search_run = PublicSearchRun(record.run_id, search_text, search_broker, cvci_ticket_provider)
+                    search_run = PublicSearchRun(record.run_id, search_text, search_broker, cvci_ticket_provider, thread_id=thread_id, owner=str(user.id))
             if interactive_search:
                 from deerflow.runtime.events.catalog import RUN_PUBLIC_SEARCH_EVENT
 

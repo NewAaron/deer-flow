@@ -90,7 +90,9 @@
           "query_count": {"type": "integer", "minimum": 0, "maximum": 3},
           "attempt_count": {"type": "integer", "minimum": 0, "maximum": 4},
           "retry_count": {"type": "integer", "minimum": 0, "maximum": 1},
-          "result_count": {"type": "integer", "minimum": 0}
+          "result_count": {"type": "integer", "minimum": 0},
+          "image_status": {"enum": ["not_requested", "matched", "no_match", "unavailable", "original_unverified"]},
+          "image_count": {"type": "integer", "minimum": 0, "maximum": 3}
         },
         "additionalProperties": false
       },

@@ -61,9 +61,15 @@ import {
   UnsafeLink,
 } from "./markdown-link";
 import { MessageReasoning } from "./message-reasoning";
+import {
+  AnswerMarkdown,
+  PublicSearchAnswer,
+  type SearchAnswers,
+} from "./public-search-answer";
 import { ToolCallDetails } from "./tool-call-details";
 
 interface MessageGroupProps {
+  searchAnswers?: SearchAnswers;
   className?: string;
   messages: Message[];
   isLoading?: boolean;
@@ -76,6 +82,7 @@ interface MessageGroupProps {
 }
 
 function MessageGroupComponent({
+  searchAnswers,
   className,
   messages,
   isLoading = false,
@@ -319,11 +326,13 @@ function MessageGroupComponent({
       key={step.id}
       icon={MessageSquareTextIcon}
       label={
-        <MarkdownContent
-          content={step.content}
-          isLoading={isLoading}
-          components={markdownComponents}
-        />
+        <PublicSearchAnswer search={searchAnswers} message={step.message}>
+          <AnswerMarkdown
+            content={step.content}
+            isLoading={isLoading}
+            components={markdownComponents}
+          />
+        </PublicSearchAnswer>
       }
     ></ChainOfThoughtStep>
   );
@@ -524,11 +533,13 @@ function MessageGroupComponent({
       {processingPanel}
       {standaloneTextSteps.map((step) => (
         <div key={step.id} className="w-full">
-          <MarkdownContent
-            content={step.content}
-            isLoading={isLoading}
-            components={markdownComponents}
-          />
+          <PublicSearchAnswer search={searchAnswers} message={step.message}>
+            <AnswerMarkdown
+              content={step.content}
+              isLoading={isLoading}
+              components={markdownComponents}
+            />
+          </PublicSearchAnswer>
         </div>
       ))}
     </>
@@ -557,6 +568,7 @@ function areMessageGroupPropsEqual(
     Boolean(previous.showTokenDebugSummaries) ===
       Boolean(next.showTokenDebugSummaries) &&
     previous.threadId === next.threadId &&
+    previous.searchAnswers === next.searchAnswers &&
     sameReferences(previous.messages, next.messages) &&
     sameReferences(previous.toolArtifacts, next.toolArtifacts) &&
     sameReferences(previous.tokenDebugSteps, next.tokenDebugSteps)
@@ -1225,6 +1237,7 @@ interface CoTToolCallStep extends GenericCoTStep<"toolCall"> {
 }
 
 interface CoTAssistantTextStep extends GenericCoTStep<"assistantText"> {
+  message: Message;
   isClarificationContext?: boolean;
   content: string;
 }
@@ -1310,6 +1323,7 @@ function convertToSteps(
           id: `${message.id ?? `ai-${messageIndex}`}-content`,
           messageId: message.id,
           type: "assistantText",
+          message,
           content,
           isClarificationContext: message.tool_calls?.some(
             (toolCall) => toolCall.name === "ask_clarification",

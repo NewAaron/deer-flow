@@ -1,5 +1,6 @@
 import type { Message } from "@langchain/langgraph-sdk";
 import { afterEach, describe, expect, it, rs } from "@rstest/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -8,6 +9,8 @@ import {
   MessageGroup,
   scheduleToolLabel,
 } from "@/components/workspace/messages/message-group";
+import { publicSearchEvidenceByMessage } from "@/core/citations/public-search";
+import { AssistantReasoningVisibilityContext } from "@/core/features/assistant-display";
 import { I18nContext } from "@/core/i18n/context";
 import { enUS } from "@/core/i18n/locales/en-US";
 import { zhCN } from "@/core/i18n/locales/zh-CN";
@@ -38,6 +41,106 @@ afterEach(() => {
 });
 
 describe("MessageGroup", () => {
+  it("scopes streaming web links and illustrations when processing steps are hidden", () => {
+    const url = "https://example.com/lot";
+    const path =
+      "/mnt/user-data/workspace/public-images/0123456789abcdef0123456789abcdef.jpg";
+    const messages: Message[] = [
+      {
+        id: "call",
+        type: "ai",
+        content: "",
+        tool_calls: [{ id: "search", name: "web_search", args: {} }],
+      },
+      {
+        id: "result",
+        type: "tool",
+        name: "web_search",
+        tool_call_id: "search",
+        content: JSON.stringify({
+          run_id: "r1",
+          status: "matched",
+          results: [{ title: "Lot", url }],
+          image_status: "matched",
+          images: [{ title: "Photo", source_url: url, path }],
+        }),
+      },
+      {
+        id: "answer",
+        type: "ai",
+        content:
+          "[citation:Lot](https://example.com/lot) ![bad](https://example.com/out.jpg)",
+      },
+    ];
+    const searchAnswers = {
+      threadId: "thread",
+      evidence: publicSearchEvidenceByMessage(messages),
+    };
+    const render = (matched: boolean) => {
+      const client = new QueryClient();
+      client.setQueryData(["public-search-status", "thread", "r1"], {
+        run_id: "r1",
+        revision: 4,
+        authorized: true,
+        phase: "finished",
+        reason: matched ? "matched" : "no_match",
+        result_count: Number(matched),
+        image_status: matched ? "matched" : "no_match",
+        image_count: Number(matched),
+      });
+      const html = renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(
+            I18nContext.Provider,
+            { value: { locale: "en-US", setLocale: () => undefined, t: enUS } },
+            createElement(
+              AssistantReasoningVisibilityContext.Provider,
+              { value: false },
+              createElement(MessageGroup, {
+                messages,
+                isLoading: true,
+                searchAnswers,
+              }),
+            ),
+          ),
+        ),
+      );
+      client.clear();
+      return html;
+    };
+    const accepted = render(true);
+    expect(accepted).toContain('href="https://example.com/lot"');
+    expect(accepted).toContain("/api/threads/thread/artifacts" + path);
+    expect(accepted).not.toContain("https://example.com/out.jpg");
+    expect(accepted).not.toContain("Not verified this turn");
+    const rejected = render(false);
+    expect(rejected).toContain("Not verified this turn");
+    expect(rejected).not.toContain(path);
+    expect(rejected).not.toContain(url);
+  });
+  it("preserves a uniquely resolved local chart and rejects an unknown relative image", () => {
+    const html = renderGroup(
+      [
+        {
+          id: "ai-1",
+          type: "ai",
+          content: "![Chart](chart.png) ![Unknown](other.png)",
+        },
+      ],
+      {
+        isLoading: true,
+        threadId: "thread-1",
+        searchAnswers: { threadId: "thread-1", evidence: new Map() },
+      },
+      ["/mnt/user-data/outputs/chart.png"],
+    );
+    expect(html).toContain(
+      'src="/api/threads/thread-1/artifacts/mnt/user-data/outputs/chart.png"',
+    );
+    expect(html).not.toContain("other.png");
+  });
   it("resolves relative artifact links in chain-of-thought assistant text", () => {
     const html = renderGroup(
       [

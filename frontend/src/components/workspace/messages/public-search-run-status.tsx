@@ -69,6 +69,13 @@ export function PublicSearchRunStatus({
       <span>{label}</span>
       {provider && <span>{provider}</span>}
       {counts && <span>{counts}</span>}
+      {status?.image_status && status.image_status !== "not_requested" && (
+        <span>
+          {t.publicSearch.imageStatus[status.image_status](
+            status.image_count ?? 0,
+          )}
+        </span>
+      )}
     </div>
   );
 }

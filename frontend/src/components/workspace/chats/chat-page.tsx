@@ -699,7 +699,9 @@ export default function ChatPage() {
                   threadId={threadId}
                   thread={thread}
                   publicSearch={
-                    webSearchFeature && !isMock ? publicSearch : undefined
+                    webSearchFeature !== null && !isMock
+                      ? publicSearch
+                      : undefined
                   }
                   scheduledTaskEvents={scheduledTaskEvents.data}
                   enableConversationOutline

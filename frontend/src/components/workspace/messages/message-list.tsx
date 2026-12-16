@@ -32,6 +32,7 @@ import {
   collectThreadArtifactPaths,
   extractArtifactsFromThread,
 } from "@/core/artifacts/utils";
+import { publicSearchEvidenceByMessage } from "@/core/citations/public-search";
 import {
   createKnowledgeSourceReader,
   type RetrievalSource,
@@ -135,6 +136,7 @@ import {
   MessageTokenUsageList,
 } from "./message-token-usage";
 import { PluginToolResultCard } from "./plugin-tool-result-card";
+import { PublicSearchAnswer } from "./public-search-answer";
 import {
   PublicSearchHistoryWarmup,
   PublicSearchRunStatus,
@@ -438,6 +440,17 @@ export function MessageList({
   }, [messages, readMessageKnowledgeSources]);
   const groupedMessages = useStableMessageGroups(messages, thread.isLoading);
   const showPublicSearch = publicSearch !== undefined;
+  const searchAnswers = useMemo(
+    () =>
+      showPublicSearch
+        ? {
+            threadId,
+            evidence: publicSearchEvidenceByMessage(messages),
+            live: publicSearch?.liveStatuses,
+          }
+        : undefined,
+    [showPublicSearch, threadId, messages, publicSearch?.liveStatuses],
+  );
   const activePublicSearchRunId = publicSearch?.activeRunId;
   const publicSearchRunsByGroup = useMemo(() => {
     const groupByRunId = new Map<string, number>();
@@ -445,7 +458,9 @@ export function MessageList({
       groupedMessages.forEach((group, index) => {
         if (group.type === "human") return;
         for (const message of group.messages) {
-          const runId = getMessageRunId(message);
+          const runId =
+            getMessageRunId(message) ??
+            searchAnswers?.evidence.get(message.id ?? message)?.runId;
           if (runId) groupByRunId.set(runId, index);
         }
       });
@@ -470,7 +485,12 @@ export function MessageList({
       }
     }
     return { runsByGroup, latestRunId };
-  }, [activePublicSearchRunId, groupedMessages, showPublicSearch]);
+  }, [
+    activePublicSearchRunId,
+    groupedMessages,
+    showPublicSearch,
+    searchAnswers,
+  ]);
   // Schedule event lines sit at the end of the turn they followed.
   const placedTaskEvents = useMemo(
     () =>
@@ -1391,55 +1411,62 @@ export function MessageList({
                         !replayActionBusy &&
                         Boolean(onEditAndRegenerateMessage);
                       const item = (
-                        <MessageListItem
+                        <PublicSearchAnswer
+                          search={searchAnswers}
                           message={msg}
-                          knowledgeSources={knowledgeSourcesByMessage.get(msg)}
-                          isLoading={
-                            thread.isLoading &&
-                            groupIndex === groupedMessages.length - 1
-                          }
-                          threadId={threadId}
-                          artifactPaths={artifactPaths}
-                          runId={
-                            group.type === "assistant"
-                              ? (msg as { run_id?: string }).run_id
-                              : undefined
-                          }
-                          durationSeconds={
-                            reasoningDurations.get(msg)?.durationSeconds
-                          }
-                          showCopyButton={group.type !== "assistant"}
-                          showWorkspaceChanges={workspaceChangeAnchorGroupIndices.has(
-                            groupIndex,
-                          )}
-                          canEdit={isLatestEditableHumanMessage && canEdit}
-                          editLockedByGoal={
-                            isLatestEditableHumanMessage && editLockedByGoal
-                          }
-                          isEditPending={editingMessageId === msg.id}
-                          onEditAndRegenerate={
-                            group.type === "human" &&
-                            !group.scheduledOrigin &&
-                            msg.id &&
-                            onEditAndRegenerateMessage
-                              ? async (replacementText) => {
-                                  const targetId = msg.id;
-                                  if (!targetId) {
-                                    return false;
+                        >
+                          <MessageListItem
+                            message={msg}
+                            knowledgeSources={knowledgeSourcesByMessage.get(
+                              msg,
+                            )}
+                            isLoading={
+                              thread.isLoading &&
+                              groupIndex === groupedMessages.length - 1
+                            }
+                            threadId={threadId}
+                            artifactPaths={artifactPaths}
+                            runId={
+                              group.type === "assistant"
+                                ? (msg as { run_id?: string }).run_id
+                                : undefined
+                            }
+                            durationSeconds={
+                              reasoningDurations.get(msg)?.durationSeconds
+                            }
+                            showCopyButton={group.type !== "assistant"}
+                            showWorkspaceChanges={workspaceChangeAnchorGroupIndices.has(
+                              groupIndex,
+                            )}
+                            canEdit={isLatestEditableHumanMessage && canEdit}
+                            editLockedByGoal={
+                              isLatestEditableHumanMessage && editLockedByGoal
+                            }
+                            isEditPending={editingMessageId === msg.id}
+                            onEditAndRegenerate={
+                              group.type === "human" &&
+                              !group.scheduledOrigin &&
+                              msg.id &&
+                              onEditAndRegenerateMessage
+                                ? async (replacementText) => {
+                                    const targetId = msg.id;
+                                    if (!targetId) {
+                                      return false;
+                                    }
+                                    setEditingMessageId(targetId);
+                                    try {
+                                      return await onEditAndRegenerateMessage(
+                                        targetId,
+                                        replacementText,
+                                      );
+                                    } finally {
+                                      setEditingMessageId(null);
+                                    }
                                   }
-                                  setEditingMessageId(targetId);
-                                  try {
-                                    return await onEditAndRegenerateMessage(
-                                      targetId,
-                                      replacementText,
-                                    );
-                                  } finally {
-                                    setEditingMessageId(null);
-                                  }
-                                }
-                              : undefined
-                          }
-                        />
+                                : undefined
+                            }
+                          />
+                        </PublicSearchAnswer>
                       );
 
                       if (
@@ -1721,6 +1748,7 @@ export function MessageList({
                       >
                         <MessageGroup
                           messages={[message]}
+                          searchAnswers={searchAnswers}
                           durationSeconds={
                             reasoningDurations.get(message)?.durationSeconds
                           }
@@ -1789,6 +1817,7 @@ export function MessageList({
                   <MessageArtifactPathsContext.Provider value={artifactPaths}>
                     <MessageGroup
                       messages={group.messages}
+                      searchAnswers={searchAnswers}
                       durationSeconds={
                         reasoningDurations.values().next().value
                           ?.durationSeconds

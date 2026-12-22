@@ -28,8 +28,7 @@ const words = {
     window: "目标录像：抓拍前后各 20 秒",
     loading: "正在查询可用录像…",
     preparing: "正在加载录像…",
-    playing: "正在播放",
-    ended: "录像播放完毕",
+    playing: "正在循环播放",
     play: "视频已就绪，请点击播放。",
     none: "抓拍前后 20 秒内没有可用录像。",
     failed: "录像暂时无法播放，请重新获取后重试。",
@@ -89,8 +88,7 @@ const words = {
     window: "Requested video: 20 seconds before and after capture",
     loading: "Checking available recordings…",
     preparing: "Loading video…",
-    playing: "Playing",
-    ended: "Playback finished",
+    playing: "Playing on repeat",
     play: "Video is ready. Press play to continue.",
     none: "No recording is available within 20 seconds before and after capture.",
     failed: "The recording could not be played. Get a fresh video and retry.",
@@ -639,12 +637,8 @@ export function mount(root, context) {
     }
 
     async function playSegment(index, expiresAt, alive) {
-      stopPlayer();
       if (!alive()) return;
-      if (index >= segments.length) {
-        status.textContent = copy.ended;
-        return;
-      }
+      stopPlayer();
       activeSegmentIndex = index;
       updateControls();
       if (instant(expiresAt) <= Date.now()) {
@@ -685,7 +679,22 @@ export function mount(root, context) {
       };
       video.onerror = fail;
       video.onended = () => {
-        if (current()) void playSegment(index + 1, expiresAt, alive);
+        if (!current()) return;
+        if (segments.length > 1) {
+          void playSegment((index + 1) % segments.length, expiresAt, alive);
+          return;
+        }
+        try {
+          // 单段复用已加载的媒体与 HLS 缓冲，不重新请求临时播放地址。
+          video.currentTime = video.seekable.length
+            ? video.seekable.start(0)
+            : 0;
+          void video.play().catch(() => {
+            if (current()) status.textContent = copy.play;
+          });
+        } catch {
+          fail();
+        }
       };
       try {
         const { default: Hls } = await import("./hls.light.mjs");

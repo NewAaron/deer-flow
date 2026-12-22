@@ -36,6 +36,8 @@ HTTPS 媒体源。此能力不触发抓拍同步。
 验证入口：`backend/tests/test_cvci_passage_video.py`、前端 tool-result-cards
 及 cvci-passage-video 定向测试。
 
+录像在弹窗内循环播放。单段复用当前播放器，多段按顺序播放后回到首段。关闭窗口后停止播放。
+
 弹窗在“重新获取视频”右侧提供“下载录像”；跨文件时为“下载当前片段”。
 下载固定点击时的片段索引和起止时间，走当前线程的
 `POST /api/threads/{threadId}/passage-video-downloads/{cardId}`，不直接读取播放 URL。

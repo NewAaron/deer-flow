@@ -63,7 +63,7 @@ function context(
     callBackend: rs.fn(),
   };
 }
-function response() {
+function response(count = 2) {
   return new Response(
     JSON.stringify({
       passageId: item.passageId,
@@ -84,7 +84,7 @@ function response() {
           endTime: "2026-12-11T04:00:20Z",
           durationSeconds: 20,
         },
-      ],
+      ].slice(0, count),
       missingRanges: [
         { startTime: "2026-12-11T03:59:50Z", endTime: "2026-12-11T04:00:00Z" },
       ],
@@ -124,6 +124,50 @@ afterEach(() => {
   document.body.replaceChildren();
   rs.useRealTimers();
   rs.restoreAllMocks();
+});
+
+test("a single recording loops on the same player until closed", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const request = rs.fn(async () => response(1));
+  const controller = mount(root, context(request));
+  click(root, "查看视频");
+  await flush();
+  const video = root.querySelector("video")!;
+  Object.defineProperty(video, "seekable", {
+    value: { length: 1, start: () => 0.08 },
+  });
+  for (let i = 0; i < 2; i++) {
+    video.currentTime = 10;
+    video.dispatchEvent(new Event("ended"));
+    await flush();
+    expect(video.currentTime).toBe(0.08);
+    expect(root.querySelector("video")).toBe(video);
+    expect(players.list).toHaveLength(1);
+  }
+  expect(request).toHaveBeenCalledTimes(1);
+  click(root, "关闭");
+  video.dispatchEvent(new Event("ended"));
+  expect(players.list[0]?.destroy).toHaveBeenCalledTimes(1);
+  expect(root.querySelector("video")).toBeNull();
+  controller.dispose();
+});
+
+test("multiple recordings return to the first segment without a new session", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const request = rs.fn(async () => response());
+  const controller = mount(root, context(request));
+  click(root, "查看视频");
+  await flush();
+  for (const expected of ["片段 2 / 2", "片段 1 / 2"]) {
+    root.querySelector("video")!.dispatchEvent(new Event("ended"));
+    await flush();
+    expect(root.textContent).toContain(expected);
+  }
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(players.list[2]?.source).toBe(players.list[0]?.source);
+  controller.dispose();
 });
 
 test("card requests recordings only on click, plays ordered segments and renews after close", async () => {

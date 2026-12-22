@@ -91,17 +91,23 @@ test("a live camera card decodes frames, pauses and reconnects to the live edge"
         });
       if (!start) start = Date.now();
       const origin = new URL(route.request().url()).origin;
+      // Exercise signed ICC playback and reconnect, then the legacy fallback paths.
+      const icc = tickets < 2;
       return route.fulfill({
         json: {
-          playbackUrl: `${origin}/cvci-test-live/${++tickets}/${directFile ? "clip.mp4" : "index.m3u8"}`,
+          ...(icc ? { sourceType: "ICC" } : {}),
+          playbackUrl: `${origin}/cvci-test-live/${++tickets}/${directFile ? "clip.mp4" : "index.m3u8"}${icc ? "?token=test%3Asession" : ""}`,
         },
       });
     },
   );
   await page.route("**/cvci-test-live/**", (route) => {
+    const source = new URL(route.request().url());
     const [, ticket, file] = /\/cvci-test-live\/(\d+)\/([^/]+)$/.exec(
-      route.request().url(),
+      source.pathname,
     )!;
+    if (file === "index.m3u8" && Number(ticket) <= 2)
+      expect(source.searchParams.get("token")).toBe("test:session");
     if (file === "clip.mp4")
       return route.fulfill({ contentType: "video/mp4", body: pattern });
     if (file === "index.m3u8") {

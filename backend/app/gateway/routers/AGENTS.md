@@ -10,6 +10,10 @@ Auth routes obey [the shared authentication contracts](../auth/AGENTS.md),
 including local-auth gates, initiating-browser OAuth fences, confirmed global
 logout and cleanup that never revokes a later account.
 
+CVCI device video cards store references only. Recheck the thread receipt and
+current viewer ticket on play. Only trusted MCP replies marked ICC can carry
+a single HLS token. Return temporary URLs privately with no-store.
+
 CVCI permit originals reopen from a server-owned receipt in its original chat.
 Require the current browser session and exact thread owner. Read the receipt's
 file ID through the pinned MCP service using a fresh ticket for every preview

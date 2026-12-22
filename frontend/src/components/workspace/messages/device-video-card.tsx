@@ -7,6 +7,31 @@ import { Button } from "@/components/ui/button";
 import { fetch as authenticatedFetch } from "@/core/api/fetcher";
 import type { DeviceVideo } from "@/core/cvci-video/tool-result";
 
+function playbackSource(link: unknown, sourceType: unknown): URL | null {
+  if (typeof link !== "string" || /[\\#\s]/.test(link) || !URL.canParse(link))
+    return null;
+  const url = new URL(link);
+  if (
+    !["https:", "http:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    (location.protocol === "https:" && url.protocol === "http:")
+  )
+    return null;
+  // Only the trusted click-time response can identify a tokenized ICC feed.
+  if (sourceType === "ICC") {
+    if (
+      !/\.m3u8$/i.test(url.pathname) ||
+      url.search.includes("&") ||
+      !url.searchParams.get("token")?.trim()
+    )
+      return null;
+  } else if (link.includes("?")) {
+    return null;
+  }
+  return url;
+}
+
 export function DeviceVideoCard({
   threadId,
   card,
@@ -109,24 +134,17 @@ export function DeviceVideoCard({
         },
       );
       if (!response.ok)
-        throw Error(
+        return fail(
           response.status === 403
             ? "当前账号无权播放此通道。"
             : "未能打开该通道，请重试。",
         );
-      const { playbackUrl } = (await response.json()) as {
-        playbackUrl: string;
+      const { playbackUrl, sourceType } = (await response.json()) as {
+        playbackUrl: unknown;
+        sourceType?: unknown;
       };
-      const url = new URL(playbackUrl);
-      if (
-        !["https:", "http:"].includes(url.protocol) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        (location.protocol === "https:" && url.protocol === "http:")
-      )
-        throw Error("当前页面无法使用这个视频地址。");
+      const url = playbackSource(playbackUrl, sourceType);
+      if (!url) return fail("当前页面无法使用这个视频地址。");
       if (abort.signal.aborted || !element) return;
       if (/\.(mp4|webm)$/i.test(url.pathname)) {
         element.src = url.href;
@@ -138,7 +156,7 @@ export function DeviceVideoCard({
       const { default: HlsPlayer } = await import("hls.js");
       if (abort.signal.aborted) return;
       if (!HlsPlayer.isSupported()) {
-        if (!nativeHls) throw Error("当前浏览器无法播放此视频格式。");
+        if (!nativeHls) return fail("当前浏览器无法播放此视频格式。");
         element.src = url.href;
         return;
       }
@@ -167,9 +185,7 @@ export function DeviceVideoCard({
       active.attachMedia(element);
       active.loadSource(url.href);
     }
-    void connect().catch((reason: unknown) =>
-      fail(reason instanceof Error ? reason.message : "获取视频源失败。"),
-    );
+    void connect().catch(() => fail("获取视频源失败。"));
     return () => {
       abort.abort();
       window.clearTimeout(timeout);
@@ -206,22 +222,26 @@ export function DeviceVideoCard({
     >
       <strong>设备实时监控</strong>
       <div className="flex items-center gap-2">
-        <label>
-          视频通道{" "}
-          <select
-            value={channel}
-            onChange={(e) => {
-              setOpen(false);
-              setState("closed");
-              setError("");
-              setChannel(e.target.value);
-            }}
-          >
-            {card.channels.map((code) => (
-              <option key={code}>{code}</option>
-            ))}
-          </select>
-        </label>
+        {card.channels.length > 1 && (
+          <label>
+            视频通道{" "}
+            <select
+              value={channel}
+              onChange={(e) => {
+                setOpen(false);
+                setState("closed");
+                setError("");
+                setChannel(e.target.value);
+              }}
+            >
+              {card.channels.map((code, index) => (
+                <option key={code} value={code}>
+                  {/^ICC-[0-9a-f]{16}$/.test(code) ? `视频 ${index + 1}` : code}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <Button size="sm" onClick={play} disabled={state === "loading"}>
           {state === "loading"
             ? "正在连接"

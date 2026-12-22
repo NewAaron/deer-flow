@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -22,6 +22,24 @@ from deerflow.mcp.trusted_auth import CVCI_SERVER, cvci_httpx_client_factory, cv
 from deerflow.utils.thread_id import ThreadId
 
 router = APIRouter(prefix="/api/threads/{thread_id}/device-videos", tags=["cvci-device-video"])
+
+
+def _playback_source(payload: Mapping) -> dict[str, str]:
+    """Accept a temporary HLS ticket only from the trusted CVCI ICC playback service."""
+    link = payload.get("playbackUrl")
+    if not isinstance(link, str) or len(link) > 4096 or any(c.isspace() or ord(c) < 32 or c in "\\#" for c in link):
+        raise ValueError("invalid video source")
+    source = urlsplit(link)
+    if source.scheme not in ("http", "https") or not source.hostname or source.username is not None or source.password is not None or source.port == 0:
+        raise ValueError("invalid video source")
+    if payload.get("sourceType") == "ICC":
+        params = parse_qsl(source.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+        if not source.path.lower().endswith(".m3u8") or not params or params[0][0] != "token" or not params[0][1].strip():
+            raise ValueError("invalid ICC video source")
+        return {"playbackUrl": link, "sourceType": "ICC"}
+    if "?" in link:
+        raise ValueError("legacy video source cannot contain a query")
+    return {"playbackUrl": link}
 
 
 @router.post("/{card_id}/{channel}")
@@ -62,13 +80,7 @@ async def open_channel(thread_id: ThreadId, card_id: CanonicalUuid, channel: Cha
                 raise HTTPException(404, "视频通道已不可用")
             if reply.status_code != 200 or len(reply.content) > 8192:
                 raise HTTPException(502, "获取视频源失败")
-            link = reply.json().get("playbackUrl")
-            if not isinstance(link, str) or any(c.isspace() or ord(c) < 32 or c in "\\?#" for c in link):
-                raise ValueError("invalid video source")
-            source = urlsplit(link)
-            if source.scheme not in ("http", "https") or not source.hostname or source.username is not None or source.password is not None:
-                raise ValueError("invalid video source")
-            return JSONResponse({"playbackUrl": link}, headers={"Cache-Control": "private, no-store"})
+            return JSONResponse(_playback_source(reply.json()), headers={"Cache-Control": "private, no-store"})
     except ToolException:
         raise HTTPException(403, "登录状态已失效") from None
     except (httpx.HTTPError, TimeoutError, ValueError, AttributeError):

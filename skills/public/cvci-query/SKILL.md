@@ -61,12 +61,12 @@ description: 使用 CVCI MCP 查询基础档案、卡口过车、清运和处置
 
 ## 档案字段原值与视频地址
 
-- 用户要求观看设备或卡口实时监控时，先按当前会话确认设备 UUID，然后调用 `cvci_preview_device_video`。卡口先查询有效安装关系和成套主设备，有多个设备时由用户选择。实时播放通过对话卡片打开；查询过程中仅使用设备和通道引用。工具返回 NO_RESULTS 时说明该设备暂无可播放通道。
+- 用户要求观看设备、项目、消纳场或卡口实时监控时，先确认目标档案。项目和消纳场用 `DEVICE_INSTALLATION` 和 `direction=INCOMING` 查询当前安装设备，卡口查询有效安装关系和成套主设备。若有多台视频设备，请用户选择。用已确认的设备 UUID 调用 `cvci_preview_device_video`，提示点击对话中的监控卡片播放。ICC 设备自动取流，无需手工配置通道。只使用设备和视频引用，禁止获取、拼接或展示临时播放地址及令牌。工具返回 NO_RESULTS 时说明该设备暂无可用的实时监控画面。
 - 导出已确认的数据时，每种所需格式分别调用一次 `cvci_export_report`，生成原生 Word（DOCX）、Excel（XLSX）、PowerPoint（PPTX）或 PDF 下载卡。Excel 表格第一格写入 A1。用户指定单元格时，按实际行、列填入，不自行增加标题行、表头或说明。
 - 提取用户本次上传的 PDF、图片或 XLSX 表格时调用 `cvci_read_attachment`。工作簿按 `next_page` 续读，保留工作表名、源行号和列对应关系，仅引用可见的单元格，不推断被隐藏或省略的公式值。
 
 - 用户询问联系方式、证件号码或视频地址时，按本轮授权返回的 `value` 原样回答，保留前导零、标点、编码和大小写。空值写“未填写”。权限不足时说明无法读取。概览只提供用户所需字段。
-- 工地和消纳场的资料地址取 `videoSources` 子记录的 `url`；设备通道地址取 `channels` 子记录的 `playbackUrl`，并附通道编号、名称和状态。设备级旧地址读取 `legacyVideoAddress`，标为“设备级历史视频地址”。查场所安装的设备时，对已确认的 SITE 或 DISPOSAL 使用 `DEVICE_INSTALLATION` 和 `direction=INCOMING` 查询正式关系，再读取已确认设备事实。
+- 工地和消纳场的资料地址取 `videoSources` 子记录的 `url`；历史登记的设备通道地址取 `channels` 子记录的 `playbackUrl`，并附通道编号、名称和状态。设备级旧地址读取 `legacyVideoAddress`，标为“设备级历史视频地址”。查场所安装的设备时，对已确认的 SITE 或 DISPOSAL 使用 `DEVICE_INSTALLATION` 和 `direction=INCOMING` 查询正式关系，再读取已确认设备事实。
 - 视频地址按保存值以代码文本呈现。历史业务地址中的用户名、密码、端口、查询串及片段都属于该字段，按授权结果完整引用。读取地址仅需 CVCI 事实工具。在线状态以档案返回的观测状态为准，播放能力另按通道状态判断。
 
 ## 位置、轨迹和时间

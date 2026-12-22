@@ -7,6 +7,10 @@ identifiers retain their original names. See [frontend guidance](frontend/README
 The workspace sidebar collapses to a centered icon rail. Select the blue emblem
 on desktop to reopen navigation.
 
+Ask the CVCI assistant for live monitoring by video device, project or checkpoint.
+Click Play on the camera card to authorize the stream. Synced ICC cameras work
+without manual channel setup. Multiple feeds can be selected on the same card.
+
 The CVCI assistant can show the current transport or disposal permit original in
 its chat. Open the original card to preview a PDF or image, or download the file.
 Each file request uses the current CVCI session and archive permissions.

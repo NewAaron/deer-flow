@@ -50,7 +50,7 @@ class CvciVideoMiddleware(AgentMiddleware):
         if not thread_id or not isinstance(payload, Mapping) or type(payload.get("schemaVersion")) is not int or payload["schemaVersion"] != 1:
             return rejected
         if payload.get("status") == "NO_RESULTS":
-            return result.model_copy(update={"content": "该设备当前没有配置了播放地址的视频通道。", "additional_kwargs": {}, "artifact": None})
+            return result.model_copy(update={"content": "该设备暂无可用的实时监控画面。", "additional_kwargs": {}, "artifact": None})
         if payload.get("status") != "OK":
             return rejected
         try:
@@ -62,5 +62,6 @@ class CvciVideoMiddleware(AgentMiddleware):
             return result.model_copy(update={"content": "监控设备引用不匹配。", "status": "error", "artifact": None})
         card_id = str(uuid4())
         marker = {"version": 1, "cardId": card_id, **video.model_dump()}
-        message = result.model_copy(update={"name": VIDEO_TOOL, "content": "可在对话中选择通道播放实时监控。", "additional_kwargs": {VIDEO_MARKER: marker}, "artifact": None})
+        prompt = "请点击监控卡片播放实时画面。" if len(video.channels) == 1 else "请在监控卡片选择视频并播放实时画面。"
+        message = result.model_copy(update={"name": VIDEO_TOOL, "content": prompt, "additional_kwargs": {VIDEO_MARKER: marker}, "artifact": None})
         return Command(update={"messages": [message], VIDEO_CHANNEL: {card_id: {"threadId": thread_id, **video.model_dump()}}})
